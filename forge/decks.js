@@ -135,9 +135,20 @@ export async function generate(color, progress = say) {
   return { name: `Quick ${basic}: ${commander.name}`, cards: [{ card: commander, qty: 1, cmd: true }, ...picked.map((card) => ({ card, qty: 1 })), { card: land, qty: 99 - picked.length }] };
 }
 
+/* Forge crashes at the start of a game unless it also has the other half of every meld pair. Listing the
+   partner in the sideboard loads its script without putting the card in the game. */
+const MELD = [
+  ["Bruna, the Fading Light", "Gisela, the Broken Blade"], ["Graf Rats", "Midnight Scavengers"],
+  ["Hanweir Battlements", "Hanweir Garrison"], ["Argoth, Sanctum of Nature", "Titania, Voice of Gaea"],
+  ["Mishra, Claimed by Gix", "Phyrexian Dragon Engine"], ["Urza, Lord Protector", "The Mightstone and Weakstone"],
+  ["Vanille, Cheerful l'Cie", "Fang, Fearless l'Cie"],
+];
 export function toEngineDeck(d) {
   const entry = (e) => ({ identity: { name: engineName(e.card) }, count: e.qty });
-  return { name: d.name, format: "commander", commanders: d.cards.filter((e) => e.cmd).map(entry), cards: d.cards.filter((e) => !e.cmd).map(entry) };
+  const names = new Set(d.cards.map((e) => engineName(e.card)));
+  const sideboard = MELD.flatMap(([a, b]) => [names.has(a) && b, names.has(b) && a])
+    .filter(Boolean).map((name) => ({ identity: { name }, count: 1 }));
+  return { name: d.name, format: "commander", commanders: d.cards.filter((e) => e.cmd).map(entry), cards: d.cards.filter((e) => !e.cmd).map(entry), sideboard };
 }
 /* decks saved by the earlier version do not record the card layout, which two-faced names depend on */
 export async function upgradeDeck(d, progress) {

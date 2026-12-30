@@ -561,7 +561,8 @@ function finish() {
   if (game.over) return;
   clearTimeout(game.timer);
   const me = player(game.meId), winner = game.view?.winnerId;
-  game.over = winner === game.meId ? "You win!" : me && me.status !== "playing" ? "You lost." : winner ? `${nameOf(winner)} wins.` : "The game is over.";
+  game.over = winner === game.meId ? "You win!" : me && me.status !== "playing" ? "You lost." : winner ? `${nameOf(winner)} wins.`
+    : game.view?.turn ? "The game is over." : "Forge could not start this game. A card in one of the decks is probably the cause, so please send Claude both deck lists.";
   game.prompt = null;
   log(game.over);
   renderAll();
