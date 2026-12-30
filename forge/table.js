@@ -1,6 +1,7 @@
 /* The game table. Forge holds every rule; this file only shows its state and sends back the player's answers. */
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
+import { tokenImage } from "./tokens.js";
 import { decks, generate, toEngineDeck, upgradeDeck, fetchCards } from "./decks.js";
 
 let game = null; // {engine, view, prompt, ui, images, meId, ...}
@@ -33,10 +34,18 @@ function findCard(id) {
 const cardName = (id) => findCard(id)?.identity.name ?? "a card";
 
 function imageFor(card) {
-  if (card.isFaceDown || card.identity.isToken) return "";
+  if (card.isFaceDown) return "";
   const known = game.images.get(card.identity.name.split(" // ")[0].toLowerCase());
-  if (!known) return "";
+  /* a token that copies a card wears that card's picture */
+  if (!known) return card.identity.isToken ? tokenImage(card, redraw) : "";
   return card.isTransformed && known.img2 ? known.img2 : known.img;
+}
+
+/* pictures can arrive in bunches, so draw once for all of them */
+let pending = 0;
+function redraw() {
+  clearTimeout(pending);
+  pending = setTimeout(renderAll, 50);
 }
 
 /* ---------- cards ---------- */
