@@ -3,17 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Emberhall: Forge engine test</title>
-<style>body{background:#17110f;color:#f2e9dc;font:15px/1.5 system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px}
-h1{font-family:Georgia,serif;color:#ff7a3d}button{font:inherit;padding:8px 16px;border-radius:7px;border:0;background:#ff7a3d;color:#1b0d05;font-weight:600;cursor:pointer}
-button:disabled{opacity:.4}pre{white-space:pre-wrap;background:#241b17;border:1px solid #4a3a30;border-radius:10px;padding:12px}footer{font-size:12px;color:#b3a291}</style>
+<title>Emberhall: Commander deck builder and VS AI table</title>
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<h1>Forge engine test</h1>
-<p>This checks that Forge runs in your browser. The script plays your side by itself against Forge's AI. The first run downloads the engine, so give it a minute.</p>
-<button id="run">Run test game</button>
-<pre id="out" role="status"></pre>
-<footer>Emberhall is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC. Engine: <a href="https://github.com/Card-Forge/forge" style="color:inherit">Forge</a> via @manabrew/forge-wasm (AGPL-3.0). <a href="https://github.com/bewra19-png/emberhall" style="color:inherit">Source code</a></footer>
-<script type="module" src="./test.js"></script>
+<header>
+  <div class="logo">&#9672; Emberhall</div>
+  <nav class="row"><button data-v="decks" class="on">Decks</button><button data-v="play">Play</button></nav>
+</header>
+<main>
+<section id="v-decks" class="view on">
+  <div class="cols">
+    <div>
+      <div class="panel"><h3>Your decks</h3>
+        <div class="row"><select id="deckSel"></select><button id="newDeck">New</button><button id="delDeck">Delete</button></div></div>
+      <div class="panel"><h3>Import a list</h3>
+        <input id="deckName" placeholder="Deck name" style="width:100%;margin-bottom:6px">
+        <textarea id="list" placeholder="Paste a Moxfield, Archidekt or plain-text export&#10;&#10;Commander&#10;1 Goreclaw, Terror of Qal Sisma&#10;&#10;Deck&#10;1 Sol Ring&#10;36 Forest"></textarea>
+        <div class="row"><button class="go" id="importBtn">Import</button><button id="copyBtn">Copy list</button></div>
+        <div id="status" class="dim" role="status"></div></div>
+      <div class="panel"><h3>Quick deck</h3>
+        <p class="dim">A random 100-card deck with a legendary commander, creatures, ramp, card draw and removal.</p>
+        <div class="row"><select id="genColor"><option value="G">Green</option><option value="R">Red</option><option value="W">White</option><option value="B">Black</option><option value="U">Blue</option></select><button id="genBtn">Generate</button></div></div>
+    </div>
+    <div>
+      <div class="panel"><h3>Add a card</h3><div class="row"><input id="addName" list="ac" placeholder="Card name" autocomplete="off"><datalist id="ac"></datalist><button id="addBtn">Add</button></div></div>
+      <div class="panel" id="stats"></div>
+      <div class="panel"><h3>Cards</h3><p class="dim">Click a card to set it as commander or remove it.</p><div id="deckGrid" class="grid"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-play" class="view">
+  <div class="panel" id="setup">
+    <h2>Sit down at the table</h2>
+    <div class="row">
+      <label>Your deck <select id="myDeck"></select></label>
+      <label>AI deck <select id="aiDeck"></select></label>
+      <label>Opponents <select id="opponents"><option>1</option><option>2</option><option>3</option></select></label>
+      <button class="go" id="startBtn">Start game</button>
+    </div>
+    <p id="startMsg" class="warn" role="status"></p>
+    <p class="dim">Rules and AI are run by the Forge engine, in your browser. The first game takes longer to load.</p>
+  </div>
+  <div id="table" style="display:none">
+    <div class="players" id="opps"></div>
+    <div class="panel" id="promptBar">
+      <h3 id="promptTitle"></h3><div id="promptText" class="dim"></div>
+      <div class="grid" id="promptCards"></div>
+      <div class="row" id="promptButtons" style="margin-top:6px"></div>
+      <div class="row" style="margin-top:6px">
+        <label class="check"><input type="checkbox" id="autoPay" checked> Tap lands for me</label>
+        <label class="check"><input type="checkbox" id="fullControl"> Stop at every step</label>
+        <span style="margin-right:auto"></span><button id="quitBtn">Leave game</button>
+      </div>
+    </div>
+    <div class="panel" id="stackBox" style="display:none;border-color:var(--ember)"></div>
+    <div class="panel" id="mePanel"></div>
+    <div class="panel"><div id="log"></div></div>
+  </div>
+</section>
+</main>
+<div id="modal"><div class="panel" id="modalBody"></div></div>
+<div id="preview"></div>
+<div id="toast" role="alert"></div>
+<footer>Emberhall is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC. Card data and images come from Scryfall. Game rules and AI by <a href="https://github.com/Card-Forge/forge" style="color:var(--gold)">Forge</a> (GPL-3.0) via <a href="https://www.npmjs.com/package/@manabrew/forge-wasm" style="color:var(--gold)">@manabrew/forge-wasm</a> (AGPL-3.0). Emberhall is free software under AGPL-3.0: <a href="https://github.com/bewra19-png/Emberhall" style="color:var(--gold)">source code</a>.</footer>
+<script type="module" src="./main.js"></script>
 </body>
 </html>
