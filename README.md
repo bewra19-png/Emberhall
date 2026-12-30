@@ -1,1 +1,22 @@
 # Emberhall
+
+A Commander deck builder with a table for playing against AI opponents, in the browser.
+
+The rules and the AI come from [Forge](https://github.com/Card-Forge/forge) (GPL-3.0), compiled to
+WebAssembly by [`@manabrew/forge-wasm`](https://www.npmjs.com/package/@manabrew/forge-wasm) (AGPL-3.0-or-later).
+
+## Running it
+
+    npm install
+    npm run dev
+
+`npm run build` writes the site to `dist/`. The server must send `Cross-Origin-Opener-Policy: same-origin`
+and `Cross-Origin-Embedder-Policy: require-corp` (see `netlify.toml`).
+
+## Licence and credits
+
+Emberhall is free software under the GNU AGPL, version 3 or later.
+
+Emberhall is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by
+Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+Card data and images come from [Scryfall](https://scryfall.com).

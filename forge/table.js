@@ -1,0 +1,647 @@
+/* The game table. Forge holds every rule; this file only shows its state and sends back the player's answers. */
+import { createForgeEngine } from "@manabrew/forge-wasm";
+import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
+import { decks, generate, toEngineDeck, upgradeDeck, fetchCards } from "./decks.js";
+
+let game = null; // {engine, view, prompt, ui, images, meId, ...}
+
+const STEPS = { untap: "Untap", upkeep: "Upkeep", draw: "Draw", main1: "Main phase", combatBegin: "Start of combat", combatDeclareAttackers: "Attackers", combatDeclareBlockers: "Blockers", combatFirstStrikeDamage: "First strike damage", combatDamage: "Combat damage", combatEnd: "End of combat", main2: "Second main phase", endOfTurn: "End step", cleanup: "Cleanup" };
+const DESTINATIONS = { libraryTop: "Top of library", libraryBottom: "Bottom of library", graveyard: "Graveyard", exile: "Exile", hand: "Hand" };
+const COLORS = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless" };
+
+const log = (text) => $("#log").prepend(el("div", { textContent: text }));
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.style.display = "none"), 6000);
+}
+
+/* ---------- lookups ---------- */
+const players = () => game.view?.players ?? [];
+const player = (id) => players().find((p) => p.id === id);
+const nameOf = (id) => (id === game.meId ? "You" : player(id)?.name ?? "Opponent");
+const zones = (kind) => (game.view?.zones ?? []).filter((z) => z.zone === kind);
+const zoneOf = (kind, owner) => zones(kind).find((z) => z.ownerId === owner) ?? { cards: [], count: 0 };
+const seen = (cards) => cards.filter((c) => c.visibility !== "hidden");
+const battlefield = () => zones("battlefield").flatMap((z) => seen(z.cards));
+function findCard(id) {
+  for (const z of game.view?.zones ?? []) for (const c of z.cards) if (c.id === id && c.visibility !== "hidden") return c;
+  return game.prompt?.input.cards?.find((c) => c.id === id);
+}
+const cardName = (id) => findCard(id)?.identity.name ?? "a card";
+
+function imageFor(card) {
+  if (card.isFaceDown || card.identity.isToken) return "";
+  const known = game.images.get(card.identity.name.split(" // ")[0].toLowerCase());
+  if (!known) return "";
+  return card.isTransformed && known.img2 ? known.img2 : known.img;
+}
+
+/* ---------- cards ---------- */
+function cardText(c) {
+  const bits = [`${c.identity.name}${c.manaCost && c.manaCost !== "no cost" ? "  " + c.manaCost : ""}`, [...c.supertypes, ...c.types].join(" ") + (c.subtypes.length ? " - " + c.subtypes.join(" ") : "")];
+  if (c.text) bits.push(c.text.replace(/\\n/g, "\n"));
+  if (c.keywords.length) bits.push(c.keywords.join(", "));
+  if (c.power !== null && c.power !== undefined) bits.push(`${c.power}/${c.toughness}${c.damage ? `, ${c.damage} damage` : ""}`);
+  return bits.join("\n");
+}
+
+function cardNode(c, { small = false, inPlay = false } = {}) {
+  const node = el("button", { className: "card", type: "button" });
+  node.dataset.id = c.id;
+  node.setAttribute("aria-label", c.identity.name);
+  const src = imageFor(c);
+  node.append(el("b", { textContent: c.isFaceDown ? "Face-down card" : c.identity.name }), el("br"), c.identity.isToken ? "Token " + c.types.join(" ") : c.types.join(" "));
+  if (src) node.append(picture(src, c.identity.name));
+  if (small) node.classList.add("attached");
+  if (inPlay) {
+    if (c.tapped) node.classList.add("tapped");
+    if (c.summoningSick && c.types.includes("Creature")) node.classList.add("sick");
+    if (c.types.includes("Creature")) node.append(el("span", { className: "badge", textContent: `${c.power}/${c.toughness}` }));
+    else if (c.types.includes("Planeswalker") && c.counters) node.append(el("span", { className: "badge", textContent: String(Object.values(c.counters)[0] ?? "") }));
+    const marks = [];
+    for (const [kind, n] of Object.entries(c.counters)) if (n && !(c.types.includes("Planeswalker") && /loyalty/i.test(kind))) marks.push(`${n} ${kind.toLowerCase()}`);
+    if (c.damage) marks.push(`${c.damage} dmg`);
+    if (marks.length) node.append(el("span", { className: "marks" }, ...marks.map((m) => el("span", { textContent: m }))));
+  }
+  node.onmouseenter = () => preview(src, inPlay || !src ? cardText(c) : "");
+  node.onmouseleave = hidePreview;
+  decorate(node, c, inPlay);
+  return node;
+}
+
+/* what this card means to the question being asked: highlight, label and click */
+function decorate(node, c, inPlay) {
+  const input = game.auto ? null : game.prompt?.input, ui = game.ui;
+  const tag = (text) => node.append(el("span", { className: "tag", textContent: text }));
+  if (inPlay && c.isAttacking) tag(c.attackingPlayerId ? "attacks " + nameOf(c.attackingPlayerId) : "attacking");
+  const blocked = inPlay && game.view.combatAssignments.find((a) => a.blockerId === c.id);
+  if (blocked) tag("blocks " + cardName(blocked.attackerId));
+  if (!input) return;
+  const act = (fn, chosen) => { node.classList.add(chosen ? "sel" : "can"); node.onclick = () => { hidePreview(); fn(); }; };
+  switch (input.type) {
+    case "chooseAction": {
+      const actions = input.actions.filter((a) => a.cardId === c.id);
+      if (actions.length) act(() => chooseFor(c, actions));
+      break;
+    }
+    case "payManaCost": {
+      const actions = input.actions.filter((a) => a.cardId === c.id);
+      if (actions.length) act(() => chooseFor(c, actions));
+      break;
+    }
+    case "chooseBoardTargets": {
+      const ref = input.candidates.find((t) => t.id === c.id);
+      if (ref) act(() => toggleTarget(ref), ui.targets.some((t) => t.id === c.id));
+      break;
+    }
+    case "chooseAttackers": {
+      const mine = input.attackers.find((a) => a.attackerId === c.id);
+      if (mine) {
+        const at = ui.attacks.get(c.id);
+        if (at) tag("→ " + targetLabel(at));
+        act(() => toggleAttacker(mine), Boolean(at));
+      } else if (input.attackTargets.some((t) => t.id === c.id)) act(() => { ui.defender = c.id; renderAll(); }, ui.defender === c.id);
+      break;
+    }
+    case "chooseBlockers": {
+      if (input.availableBlockerIds.includes(c.id)) {
+        const at = ui.blocks.get(c.id);
+        if (at) tag("blocks " + cardName(at));
+        act(() => toggleBlocker(c.id), Boolean(at) || ui.blocker === c.id);
+      } else if (input.attackers.some((a) => a.attackerId === c.id)) act(() => blockAttacker(c.id), false);
+      break;
+    }
+  }
+}
+
+/* ---------- answering ---------- */
+function respond(output) {
+  const prompt = game?.prompt;
+  if (!prompt) return;
+  clearTimeout(game.timer);
+  game.prompt = null;
+  game.auto = false;
+  game.lastPrompt = prompt;
+  hidePreview();
+  try {
+    game.engine.respond(prompt.promptId, { type: prompt.input.type, output });
+  } catch (error) {
+    game.prompt = prompt;
+    toast(error.message);
+  }
+  renderAll();
+}
+
+function chooseFor(c, actions) {
+  const run = (a) => respond({ type: "act", actionId: a.id });
+  if (actions.length === 1) return run(actions[0]);
+  modal(c.identity.name, actions.map((a) => [actionLabel(a), () => run(a)]));
+}
+function actionLabel(a) {
+  if (a.type === "cast") return a.label || "Play";
+  if (a.type === "undoMana") return "Untap";
+  if (a.producedMana?.length) return "Add " + a.producedMana.map((m) => COLORS[m.color] ?? m.color ?? "mana").join(" or ");
+  return (a.cost ? a.cost + ": " : "") + (a.description || "Use ability");
+}
+
+function toggleTarget(ref) {
+  const input = game.prompt.input, list = game.ui.targets, i = list.findIndex((t) => t.id === ref.id);
+  if (i >= 0) list.splice(i, 1);
+  else {
+    if (list.length >= input.maxTargets) list.shift();
+    list.push(ref);
+  }
+  if (input.maxTargets === 1 && input.minTargets === 1 && list.length === 1) return respond({ type: "boardTargets", chosen: list });
+  renderAll();
+}
+
+const targetLabel = (id) => game.prompt.input.attackTargets.find((t) => t.id === id)?.label ?? nameOf(id);
+function toggleAttacker(a) {
+  const { attacks, defender } = game.ui;
+  if (attacks.has(a.attackerId)) {
+    if (!a.mustAttack) attacks.delete(a.attackerId);
+    else attacks.set(a.attackerId, defender);
+  } else attacks.set(a.attackerId, a.validTargetIds.includes(defender) ? defender : a.validTargetIds[0]);
+  renderAll();
+}
+function toggleBlocker(id) {
+  const ui = game.ui, attackers = game.prompt.input.attackers.filter((a) => a.validBlockerIds.includes(id));
+  if (ui.blocks.has(id)) { ui.blocks.delete(id); ui.blocker = null; }
+  else if (attackers.length === 1) ui.blocks.set(id, attackers[0].attackerId);
+  else ui.blocker = ui.blocker === id ? null : id;
+  renderAll();
+}
+function blockAttacker(attackerId) {
+  const ui = game.ui, a = game.prompt.input.attackers.find((x) => x.attackerId === attackerId);
+  if (!ui.blocker) return toast("Click one of your creatures first, then the attacker it should block.");
+  if (!a.validBlockerIds.includes(ui.blocker)) return toast("That creature cannot block this attacker.");
+  ui.blocks.set(ui.blocker, attackerId);
+  ui.blocker = null;
+  renderAll();
+}
+
+/* ---------- the question bar ---------- */
+function freshUi(input) {
+  const ui = { targets: [], attacks: new Map(), blocks: new Map(), blocker: null, picks: [] };
+  if (input.type === "chooseAttackers") {
+    ui.defender = input.attackTargets[0]?.id;
+    for (const a of input.attackers) if (a.mustAttack) ui.attacks.set(a.attackerId, a.validTargetIds[0]);
+  }
+  if (input.type === "reorder") ui.order = [...input.items];
+  if (input.type === "chooseDamageAssignmentOrder") ui.order = [...input.blockerIds];
+  if (input.type === "scry") ui.where = new Map(input.cards.map((c) => [c.id, input.zones[0]]));
+  if (input.type === "chooseColor") ui.colors = {};
+  if (input.type === "chooseCombatDamageAssignment") {
+    let left = input.totalDamage;
+    const ids = [...input.blockerIds];
+    ui.damage = new Map();
+    for (const id of ids) {
+      const c = findCard(id), lethal = input.attackerHasDeathtouch ? 1 : Math.max(0, (Number(c?.toughness) || 1) - (c?.damage ?? 0));
+      const n = Math.min(left, lethal);
+      ui.damage.set(id, n);
+      left -= n;
+    }
+    if (input.defenderId) ui.damage.set(input.defenderId, left);
+    else if (left && ids.length) ui.damage.set(ids.at(-1), ui.damage.get(ids.at(-1)) + left);
+  }
+  return ui;
+}
+
+/* a card shown inside the question, for choices that are not on the table */
+function choiceCard(c, chosen, onclick) {
+  const node = cardNode(c);
+  node.classList.remove("can", "sel");
+  node.classList.add(chosen ? "sel" : "can");
+  if (chosen) node.append(el("span", { className: "tag", textContent: "chosen" }));
+  node.onclick = () => { hidePreview(); onclick(); };
+  return node;
+}
+
+function questionBar() {
+  const prompt = game.auto ? null : game.prompt, input = prompt?.input, ui = game.ui;
+  const title = $("#promptTitle"), text = $("#promptText"), cards = [], buttons = [];
+  const turn = game.view ? `Turn ${game.view.turn}, ${nameOf(game.view.activePlayerId) === "You" ? "your turn" : nameOf(game.view.activePlayerId) + "'s turn"}: ${STEPS[game.view.step] ?? game.view.step}` : "Shuffling up...";
+  let head = input?.presentation?.title || turn, body = input?.presentation?.description || input?.presentation?.text || "";
+  if (prompt?.sourceCard && input.type !== "chooseAction") body = [prompt.sourceCard.identity.name, prompt.sourceAbilityText, body].filter(Boolean).join(": ");
+  if (game.over) { head = game.over; body = ""; buttons.push(button("New game", quit, "go")); }
+  else if (!input) body = game.view?.stack.length ? "Watch the stack..." : "Waiting for the other players...";
+  else switch (input.type) {
+    case "mulligan": {
+      head = "Your opening hand";
+      body = input.mulliganCount ? `Mulligans taken: ${input.mulliganCount}` : "Keep these seven cards?";
+      buttons.push(button("Keep", () => respond({ type: "mulliganDecision", keep: true }), "go"), button("Mulligan", () => respond({ type: "mulliganDecision", keep: false })));
+      break;
+    }
+    case "mulliganPutBack":
+    case "chooseCards": {
+      const putBack = input.type === "mulliganPutBack";
+      const min = putBack ? input.count : input.min, max = putBack ? input.count : input.max;
+      const list = putBack ? input.cards?.length ? input.cards : input.handCardIds.map(findCard).filter(Boolean) : input.cards;
+      const send = () => respond(putBack ? { type: "mulliganPutBackDecision", cardIds: ui.picks } : { type: "chooseCardsDecision", chosenCardIds: ui.picks });
+      if (putBack) head = `Put ${input.count} card(s) on the bottom`;
+      body = [body, `Chosen ${ui.picks.length} of ${min === max ? min : min + " to " + max}`].filter(Boolean).join(". ");
+      for (const c of list) cards.push(choiceCard(c, ui.picks.includes(c.id), () => {
+        const i = ui.picks.indexOf(c.id);
+        if (i >= 0) ui.picks.splice(i, 1);
+        else { if (ui.picks.length >= max) ui.picks.shift(); ui.picks.push(c.id); }
+        renderAll();
+      }));
+      const ok = button("Confirm", send, "go");
+      ok.disabled = ui.picks.length < min || ui.picks.length > max;
+      buttons.push(ok);
+      break;
+    }
+    case "chooseAction": {
+      const mine = game.view.activePlayerId === game.meId, waiting = game.view.stack.length;
+      head = turn;
+      body = waiting ? "Something is on the stack. Respond with a glowing card, or let it happen." : input.actions.some((a) => a.type === "cast") ? "Click a glowing card to play it." : "Nothing to play right now.";
+      buttons.push(button(waiting ? "Let it resolve" : mine && game.view.step === "main1" ? "Go to combat" : "Continue", () => respond({ type: "pass", exhaustStack: false }), "go"));
+      if (!waiting) buttons.push(button(mine ? "End turn" : "Skip to next turn", () => { game.skipTurn = game.view.turn; respond({ type: "pass", exhaustStack: false }); }));
+      break;
+    }
+    case "payManaCost": {
+      head = `Pay ${input.manaCost} for ${input.cardName}`;
+      body = "Click lands to tap them.";
+      if (input.canConfirmFromPool) buttons.push(button("Confirm", () => respond({ type: "pay", auto: false }), "go"));
+      else buttons.push(button("Tap for me", () => respond({ type: "pay", auto: true }), "go"));
+      for (const a of input.actions.filter((x) => x.type === "payLife")) buttons.push(button(`Pay ${a.amount} life`, () => respond({ type: "act", actionId: a.id })));
+      buttons.push(button("Cancel", () => respond({ type: "cancel" })));
+      break;
+    }
+    case "chooseAttackers": {
+      head = "Declare attackers";
+      body = input.attackTargets.length > 1 ? "Pick who to attack, then click your creatures." : "Click the creatures that should attack.";
+      if (input.attackTargets.length > 1) for (const t of input.attackTargets) buttons.push(button(t.label, () => { ui.defender = t.id; renderAll(); }, ui.defender === t.id ? "go" : ""));
+      buttons.push(button("Attack with all", () => { for (const a of input.attackers) ui.attacks.set(a.attackerId, a.validTargetIds.includes(ui.defender) ? ui.defender : a.validTargetIds[0]); renderAll(); }));
+      buttons.push(button(ui.attacks.size ? `Confirm ${ui.attacks.size} attacker(s)` : "No attack", () => respond({ type: "declareAttackers", assignments: [...ui.attacks].map(([attackerId, targetId]) => ({ attackerId, targetId })) }), "go"));
+      break;
+    }
+    case "chooseBlockers": {
+      head = "Declare blockers";
+      body = input.error || "Click your creature, then the attacker it blocks.";
+      buttons.push(button(ui.blocks.size ? "Confirm blocks" : "No blocks", () => respond({ type: "declareBlockers", assignments: [...ui.blocks].map(([blockerId, attackerId]) => ({ blockerId, attackerId })) }), "go"));
+      break;
+    }
+    case "chooseBoardTargets": {
+      body = [body, `Chosen ${ui.targets.length} of ${input.minTargets === input.maxTargets ? input.minTargets : input.minTargets + " to " + input.maxTargets}. Click a highlighted card or player.`].filter(Boolean).join(". ");
+      /* cards in graveyards, exile and the like are offered here */
+      const onTable = new Set([...battlefield(), ...seen(zoneOf("hand", game.meId).cards)].map((c) => c.id));
+      for (const ref of input.candidates.filter((t) => t.kind === "card" && !onTable.has(t.id))) {
+        const c = findCard(ref.id);
+        if (c) cards.push(choiceCard(c, ui.targets.some((t) => t.id === ref.id), () => toggleTarget(ref)));
+      }
+      const ok = button("Confirm", () => respond({ type: "boardTargets", chosen: ui.targets }), "go");
+      ok.disabled = ui.targets.length < input.minTargets;
+      buttons.push(ok);
+      if (input.cancellable) buttons.push(button("Cancel", () => respond({ type: "cancel" })));
+      break;
+    }
+    case "chooseBoolean":
+      buttons.push(button(input.confirmLabel || "Yes", () => respond({ type: "decision", value: true }), "go"), button(input.denyLabel || "No", () => respond({ type: "decision", value: false })));
+      break;
+    case "chooseFromSelection": {
+      const single = input.maxTotal === 1;
+      const weight = () => ui.picks.reduce((a, i) => a + (input.options[i].weight || 1), 0);
+      input.options.forEach((o, i) => {
+        const n = ui.picks.filter((x) => x === i).length;
+        buttons.push(button((n ? `✓${n > 1 ? "×" + n : ""} ` : "") + o.label, () => {
+          if (single) return respond({ type: "selectionDecision", chosenIndices: [i] });
+          if (n && (!o.canRepeat || weight() + (o.weight || 1) > input.maxTotal)) ui.picks = ui.picks.filter((x) => x !== i);
+          else if (weight() + (o.weight || 1) <= input.maxTotal) ui.picks.push(i);
+          renderAll();
+        }));
+      });
+      if (!single || input.minTotal === 0) {
+        const ok = button(single ? "None" : "Confirm", () => respond({ type: "selectionDecision", chosenIndices: [...ui.picks].sort((a, b) => a - b) }), "go");
+        ok.disabled = weight() < input.minTotal;
+        buttons.push(ok);
+      }
+      break;
+    }
+    case "chooseColor": {
+      const total = Object.values(ui.colors).reduce((a, b) => a + b, 0);
+      if (input.amount > 1) body = [body, `Chosen ${total} of ${input.amount}`].filter(Boolean).join(". ");
+      for (const color of input.validColors) buttons.push(button((COLORS[color] ?? color) + (ui.colors[color] ? ` ×${ui.colors[color]}` : ""), () => {
+        if (input.amount === 1) return respond({ type: "colorDecision", chosenColors: { [color]: 1 } });
+        if (ui.colors[color] && !input.repeatAllowed) delete ui.colors[color];
+        else if (total < input.amount) ui.colors[color] = (ui.colors[color] ?? 0) + 1;
+        renderAll();
+      }));
+      if (input.amount > 1) {
+        const ok = button("Confirm", () => respond({ type: "colorDecision", chosenColors: ui.colors }), "go");
+        ok.disabled = total !== input.amount;
+        buttons.push(ok, button("Reset", () => { ui.colors = {}; renderAll(); }));
+      }
+      break;
+    }
+    case "chooseNumber": {
+      const box = el("input", { type: "number", min: input.min, max: input.max, value: ui.number ?? input.min });
+      box.oninput = () => (ui.number = box.value);
+      box.setAttribute("aria-label", "Number");
+      buttons.push(box, button("Confirm", () => respond({ type: "numberDecision", chosenNumber: Math.min(input.max, Math.max(input.min, Math.round(Number(box.value)) || input.min)) }), "go"));
+      break;
+    }
+    case "scry": {
+      body = body || "Choose where each card goes. Left is first.";
+      for (const c of input.cards) {
+        const where = el("select", {}, ...input.zones.map((z) => el("option", { value: z, textContent: DESTINATIONS[z] ?? z })));
+        where.value = ui.where.get(c.id);
+        where.setAttribute("aria-label", "Destination for " + c.identity.name);
+        where.onchange = () => ui.where.set(c.id, where.value);
+        cards.push(el("div", { className: "pick" }, cardNode(c), where));
+      }
+      buttons.push(button("Confirm", () => respond({ type: "scryDecision", zoneCardIds: input.zones.map((z) => input.cards.filter((c) => ui.where.get(c.id) === z).map((c) => c.id)) }), "go"));
+      break;
+    }
+    case "reorder":
+    case "chooseDamageAssignmentOrder": {
+      const blockers = input.type === "chooseDamageAssignmentOrder";
+      if (blockers) head = "Order the blockers for damage";
+      body = [body, "First in the list is on the left."].filter(Boolean).join(" ");
+      ui.order.forEach((item, i) => {
+        const c = blockers ? findCard(item) : item.card;
+        const move = button("← Earlier", () => { [ui.order[i - 1], ui.order[i]] = [ui.order[i], ui.order[i - 1]]; renderAll(); });
+        move.disabled = i === 0;
+        cards.push(el("div", { className: "pick" }, c ? cardNode(c) : el("span", { textContent: item.oracle ?? "?" }), el("span", { textContent: blockers ? "" : (item.oracle ?? "").slice(0, 80) }), move));
+      });
+      buttons.push(button("Confirm order", () => respond(blockers ? { type: "damageAssignmentOrderDecision", orderedBlockerIds: ui.order } : { type: "reorderDecision", orderedIds: ui.order.map((x) => x.id) }), "go"));
+      break;
+    }
+    case "chooseCombatDamageAssignment": {
+      head = `Assign ${input.totalDamage} damage from ${cardName(input.attackerId)}`;
+      for (const [id, n] of ui.damage) {
+        const label = id === input.defenderId ? (findCard(id) ? cardName(id) : nameOf(id)) : cardName(id);
+        const box = el("input", { type: "number", min: 0, max: input.totalDamage, value: n });
+        box.oninput = () => ui.damage.set(id, Math.max(0, Math.round(Number(box.value)) || 0));
+        cards.push(el("label", { className: "pick" }, label, box));
+      }
+      buttons.push(button("Confirm", () => {
+        const total = [...ui.damage.values()].reduce((a, b) => a + b, 0);
+        if (total !== input.totalDamage) return toast(`Assign exactly ${input.totalDamage} damage (now ${total}).`);
+        respond({ type: "combatDamageAssignmentDecision", assignments: [...ui.damage].map(([assigneeId, damage]) => ({ assigneeId, damage })) });
+      }, "go"));
+      break;
+    }
+    case "revealCards": {
+      head = head || "Revealed cards";
+      for (const c of input.cards) cards.push(cardNode(c));
+      buttons.push(button("OK", () => respond({ type: "revealCardsAcknowledged" }), "go"));
+      break;
+    }
+    default:
+      body = `Emberhall cannot answer this question yet (${input.type}). Please tell Claude.`;
+  }
+  title.textContent = head;
+  text.textContent = body;
+  $("#promptCards").replaceChildren(...cards);
+  $("#promptButtons").replaceChildren(...buttons);
+}
+
+/* ---------- the board ---------- */
+function playerArea(p) {
+  const input = game.prompt?.input, mine = p.id === game.meId;
+  const info = el("div", { className: "row" }, el("strong", { textContent: mine ? "You" : p.name }), el("span", { className: "life", textContent: String(p.life) }));
+  const hand = zoneOf("hand", p.id), bits = [`library ${zoneOf("library", p.id).count}`];
+  if (!mine) bits.unshift(`hand ${hand.count}`);
+  if (p.counters.poison) bits.push(`poison ${p.counters.poison}`);
+  const pool = Object.entries(p.manaPool).filter(([, n]) => n).map(([c, n]) => `${n}${c}`);
+  if (pool.length) bits.push("mana " + pool.join(" "));
+  const hits = Object.values(p.commanderDamage).reduce((a, b) => Math.max(a, b), 0);
+  if (hits) bits.push(`commander damage ${hits}`);
+  if (p.status !== "playing") bits.push("out of the game");
+  info.append(el("span", { className: "dim", textContent: bits.join(" · ") }));
+  for (const [kind, label] of [["graveyard", "Graveyard"], ["exile", "Exile"]]) {
+    const z = zoneOf(kind, p.id);
+    if (z.count) info.append(button(`${label} (${z.count})`, () => modal(`${mine ? "Your" : p.name + "'s"} ${label.toLowerCase()}`, [], seen(z.cards).map((c) => {
+      const node = cardNode(c);
+      if (node.onclick) { const act = node.onclick; node.onclick = () => { closeModal(); act(); }; }
+      return node;
+    }))));
+  }
+
+  const here = battlefield().filter((c) => c.controllerId === p.id), ids = new Set(battlefield().map((c) => c.id));
+  const lands = el("div", { className: "zone" }), others = el("div", { className: "zone" });
+  for (const c of here.filter((c) => !(c.attachedTo && ids.has(c.attachedTo)))) {
+    const row = c.types.includes("Land") && !c.types.includes("Creature") ? lands : others;
+    row.append(cardNode(c, { inPlay: true }));
+    for (const a of battlefield().filter((x) => x.attachedTo === c.id)) row.append(cardNode(a, { inPlay: true, small: true }));
+  }
+
+  const command = seen(zoneOf("command", p.id).cards);
+  const commandCards = command.map((c) => {
+    const node = cardNode(c);
+    node.append(el("span", { className: "marks" }, el("span", { textContent: "★" })));
+    return node;
+  });
+  const handZone = mine ? el("div", { className: "zone" }, ...commandCards, ...seen(hand.cards).map((c) => cardNode(c))) : null;
+  if (!mine) others.prepend(...commandCards);
+  const rows = (mine ? [others, lands] : [lands, others]).filter((row) => row.childElementCount);
+
+  const area = el("div", {}, ...(mine ? [...rows, info, handZone] : [info, ...rows]));
+  const panel = mine ? $("#mePanel") : el("div", { className: "panel" });
+  panel.replaceChildren(area);
+  panel.className = "panel" + (game.view.activePlayerId === p.id ? " active" : "");
+  panel.onclick = null;
+  if (input?.type === "chooseBoardTargets") {
+    const ref = input.candidates.find((t) => t.kind === "player" && t.id === p.id);
+    if (ref) {
+      panel.classList.add("target");
+      if (game.ui.targets.some((t) => t.id === p.id)) panel.classList.add("chosen");
+      panel.onclick = (e) => { if (!e.target.closest("button")) toggleTarget(ref); };
+      info.append(button("Target " + (mine ? "yourself" : p.name), () => toggleTarget(ref), "go"));
+    }
+  }
+  return panel;
+}
+
+function stackBox() {
+  const box = $("#stackBox"), stack = game.view.stack, input = game.prompt?.input;
+  box.style.display = stack.length ? "" : "none";
+  box.replaceChildren(el("strong", { textContent: "On the stack" }), el("div", { className: "grid" }, ...stack.map((s) => {
+    const src = game.images.get(s.identity.name.split(" // ")[0].toLowerCase())?.img;
+    const aims = s.targets.map((t) => (t.kind === "player" ? nameOf(t.id) : cardName(t.id))).join(", ");
+    const item = el("div", { className: "stackitem" },
+      src ? el("span", { className: "card" }, picture(src, s.identity.name)) : null,
+      el("div", {}, el("b", { textContent: `${s.identity.name} (${nameOf(s.controllerId)})` }), el("div", { textContent: s.text }), el("div", { className: "dim", textContent: aims ? "Target: " + aims : "" })));
+    const ref = input?.type === "chooseBoardTargets" && input.candidates.find((t) => t.id === s.id || (t.kind === "spell" && t.id === s.sourceId));
+    if (ref) {
+      item.classList.add("target");
+      if (game.ui.targets.some((t) => t.id === ref.id)) item.classList.add("chosen");
+      item.onclick = () => toggleTarget(ref);
+    }
+    return item;
+  })));
+}
+
+function renderAll() {
+  if (!game?.view) return;
+  questionBar();
+  stackBox();
+  $("#opps").replaceChildren(...players().filter((p) => p.id !== game.meId).map(playerArea));
+  const me = player(game.meId);
+  if (me) playerArea(me);
+}
+
+/* ---------- engine events ---------- */
+/* Forge asks at every step. Only stop the game when there is a real choice to make. */
+function autoAnswer(prompt) {
+  const input = prompt.input, view = game.view, full = $("#fullControl").checked;
+  if (input.type === "diceRolled") {
+    const first = input.rolls?.find((r) => r.highlighted);
+    if (first) log(`Dice roll: ${first.label === "You" ? "you go" : first.label + " goes"} first.`);
+    return { output: { type: "diceRolledAcknowledged" }, delay: 0 };
+  }
+  if (input.type === "payManaCost" && $("#autoPay").checked) {
+    if (input.canConfirmFromPool) return { output: { type: "pay", auto: false }, delay: 0 };
+    /* try once per card; if Forge cannot finish it, the player takes over */
+    if (game.autoPaid !== input.cardId + input.manaCost + view.turn) {
+      game.autoPaid = input.cardId + input.manaCost + view.turn;
+      return { output: { type: "pay", auto: true }, delay: 0 };
+    }
+    return null;
+  }
+  if (input.type !== "chooseAction" || full) return null;
+  const pass = (delay) => ({ output: { type: "pass", exhaustStack: false }, delay });
+  const top = view.stack.at(-1) ?? null;
+  const choices = input.actions.some((a) => a.type === "cast" || (a.type === "activateAbility" && !a.isManaAbility));
+  if (top) {
+    if (top.controllerId === game.meId) return pass(350);
+    return choices ? null : pass(1100);
+  }
+  if (game.skipTurn === view.turn) return pass(0);
+  const mine = view.activePlayerId === game.meId;
+  if (!choices) return pass(mine ? 60 : 250);
+  const stops = mine ? ["main1", "main2"] : ["combatDeclareAttackers", "combatDeclareBlockers", "endOfTurn"];
+  return stops.includes(view.step) ? null : pass(mine ? 60 : 250);
+}
+
+function onPrompt(prompt) {
+  if (prompt.input.type === "gameOver") return finish();
+  if (prompt.decidingPlayerId && game.meId && prompt.decidingPlayerId !== game.meId) return;
+  game.prompt = prompt;
+  game.ui = freshUi(prompt.input);
+  const auto = autoAnswer(prompt);
+  game.auto = Boolean(auto);
+  if (auto) {
+    const current = game;
+    current.timer = setTimeout(() => { if (game === current && current.prompt === prompt) respond(auto.output); }, auto.delay);
+    if (!auto.delay) return;
+  } else game.autoPaid = prompt.input.type === "payManaCost" ? game.autoPaid : null;
+  renderAll();
+}
+
+/* what happened since the last look: new turns, spells and lands */
+function narrate(old, view) {
+  if (!old) return;
+  if (view.turn !== old.turn) log(`Turn ${view.turn}: ${view.activePlayerId === game.meId ? "you" : nameOf(view.activePlayerId)}`);
+  const known = new Set(old.stack.map((s) => s.id));
+  for (const s of view.stack) if (!known.has(s.id)) log(`${nameOf(s.controllerId)}: ${s.identity.name}${s.targets.length ? " → " + s.targets.map((t) => (t.kind === "player" ? nameOf(t.id) : cardName(t.id))).join(", ") : ""}`);
+  const was = new Set(old.zones.filter((z) => z.zone === "battlefield").flatMap((z) => z.cards.map((c) => c.id)));
+  for (const c of battlefield()) if (!was.has(c.id) && c.types.includes("Land")) log(`${nameOf(c.controllerId)} played ${c.identity.name}`);
+}
+
+function onState(state) {
+  const old = game.view, before = new Map(players().map((p) => [p.id, p.life]));
+  game.view = state.gameView;
+  game.meId ??= players().find((p) => p.isHuman)?.id;
+  narrate(old, game.view);
+  for (const p of players()) {
+    const was = before.get(p.id);
+    if (was !== undefined && was !== p.life) log(`${nameOf(p.id)}: ${was} → ${p.life} life`);
+  }
+  const me = player(game.meId);
+  if (game.view.gameOver || (me && me.status !== "playing")) return finish();
+  renderAll();
+}
+
+function finish() {
+  if (game.over) return;
+  clearTimeout(game.timer);
+  const me = player(game.meId), winner = game.view?.winnerId;
+  game.over = winner === game.meId ? "You win!" : me && me.status !== "playing" ? "You lost." : winner ? `${nameOf(winner)} wins.`
+    : game.view?.turn ? "The game is over." : "Forge could not start this game. A card in one of the decks is probably the cause, so please send Claude both deck lists.";
+  game.prompt = null;
+  log(game.over);
+  renderAll();
+}
+
+function onError(error) {
+  console.warn("Forge", error);
+  if (error.code === "stalePrompt") return;
+  toast("Forge: " + (error.message ?? "something went wrong"));
+  /* put the question back so the player can answer it differently */
+  if (error.code && game.lastPrompt && !game.prompt) {
+    game.prompt = game.lastPrompt;
+    game.ui = freshUi(game.prompt.input);
+    renderAll();
+  }
+}
+
+/* ---------- starting and leaving ---------- */
+function quit() {
+  clearTimeout(game?.timer);
+  game?.engine?.dispose();
+  game = null;
+  closeModal();
+  hidePreview();
+  $("#table").style.display = "none";
+  $("#setup").style.display = "";
+  $("#log").replaceChildren();
+}
+
+async function start() {
+  const btn = $("#startBtn"), msg = $("#startMsg"), say = (t) => (msg.textContent = t);
+  const mine = decks[$("#myDeck").value];
+  if (!mine?.cards.length) return say("Make or import a deck first.");
+  if (!crossOriginIsolated) return say("The game engine cannot start on this address: the server is missing two security headers.");
+  btn.disabled = true;
+  try {
+    await upgradeDeck(mine, say);
+    if (!mine.cards.some((e) => e.cmd)) throw new Error("choose a commander for your deck first");
+    const opponents = [], count = Number($("#opponents").value), pick = $("#aiDeck").value;
+    for (let i = 0; i < count; i++) {
+      let d = decks[pick];
+      if (pick === "gen") {
+        try { d = await generate(shuffle([..."WUBRG"])[0], say); }
+        catch (e) { d = mine; toast(`Could not build a random deck (${e.message}), so the AI plays a copy of yours.`); }
+      }
+      if (!d?.cards.length) throw new Error("the AI deck is empty");
+      await upgradeDeck(d, say);
+      opponents.push(d);
+    }
+    const images = new Map();
+    for (const d of [mine, ...opponents]) for (const { card: c } of d.cards) {
+      const [front, back] = c.name.split(" // ");
+      images.set(front.toLowerCase(), c);
+      if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
+    }
+    /* basic lands and the like may have been saved without a picture */
+    const missing = [...images.values()].filter((c) => !c.img).map((c) => c.name);
+    if (missing.length) for (const [k, c] of await fetchCards(missing, say).catch(() => new Map())) images.set(k, c);
+
+    say("Loading the game engine. The first time can take half a minute...");
+    const current = (game = { images, view: null, prompt: null });
+    const guard = (fn) => (x) => { if (game === current) fn(x); };
+    current.engine = await createForgeEngine({ onState: guard(onState), onPrompt: guard(onPrompt), onError: guard(onError) });
+    $("#setup").style.display = "none";
+    $("#table").style.display = "";
+    $("#promptTitle").textContent = "Shuffling up...";
+    for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#log"]) $(id).replaceChildren();
+    log("Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".");
+    await current.engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
+    say("");
+  } catch (error) {
+    quit();
+    say("Could not start the game: " + error.message);
+  }
+  btn.disabled = false;
+}
+
+export function initTable() {
+  $("#startBtn").onclick = start;
+  $("#quitBtn").onclick = () => (game?.over ? quit() : modal("Leave this game?", [["Leave", quit]]));
+  $("#fullControl").onchange = () => renderAll();
+}
