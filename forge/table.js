@@ -3,6 +3,7 @@ import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
 import { newBackground } from "./theme.js";
+import { pickDeck } from "./precons.js";
 import * as fx from "./fx.js";
 import { arrows, banner } from "./arrows.js";
 import { record } from "./history.js";
@@ -432,11 +433,47 @@ function stackKey(c, input) {
   return JSON.stringify([c.identity.name, c.tapped, c.summoningSick && c.types.includes("Creature"), c.power, c.toughness, c.damage, c.counters, c.keywords, game.fresh.has(c.id),
     (input?.actions ?? []).some((a) => a.cardId === c.id), input?.type === "chooseBoardTargets" && input.candidates.some((t) => t.id === c.id)]);
 }
+const CARD_BACK = "https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg";
+
+/* the places every player has: commander, deck, graveyard and exile */
+function zoneRail(p, mine) {
+  const slot = (kind, label, count, ...inside) =>
+    el("div", { className: "slot " + kind }, el("div", { className: "holder" }, ...inside), el("span", { textContent: count === null ? label : `${label} ${count}` }));
+
+  const commanders = seen(zoneOf("command", p.id).cards).map((c) => cardNode(c));
+  const library = zoneOf("library", p.id).count;
+  const back = el("div", { className: "back", title: `${library} cards` });
+  if (library) back.append(picture(CARD_BACK, "Card back"));
+
+  const pile = (kind, label) => {
+    const z = zoneOf(kind, p.id), cards = seen(z.cards), whose = mine ? "Your" : p.name + "'s";
+    const open = () => modal(`${whose} ${label.toLowerCase()}`, [], cards.map((c) => {
+      const node = cardNode(c);
+      if (node.onclick) { const act = node.onclick; node.onclick = () => { closeModal(); act(); }; }
+      return node;
+    }));
+    const top = cards.length ? cardNode(cards[cards.length - 1]) : null;
+    if (!top) return slot(kind, label, z.count);
+    /* a card in here that can be used right now lights the pile up */
+    const usable = cards.some((c) => cardNode(c).onclick);
+    top.onclick = open;
+    top.setAttribute("aria-label", `${whose} ${label.toLowerCase()}, ${z.count} cards`);
+    top.className = "card" + (usable ? " can" : "");
+    top.querySelector(".marks")?.remove();
+    return slot(kind, label, z.count, top);
+  };
+
+  return el("div", { className: "rail" },
+    slot("commander" + (commanders.length > 1 ? " pair" : ""), "Commander", null, ...commanders),
+    slot("library", "Deck", library, ...(library ? [back] : [])),
+    pile("graveyard", "Grave"), pile("exile", "Exile"));
+}
+
 function playerArea(p) {
   const input = game.prompt?.input, mine = p.id === game.meId;
   const info = el("div", { className: "row" }, el("strong", { textContent: mine ? "You" : p.name }), el("span", { className: "life", textContent: String(p.life) }));
-  const hand = zoneOf("hand", p.id), bits = [`library ${zoneOf("library", p.id).count}`];
-  if (!mine) bits.unshift(`hand ${hand.count}`);
+  const hand = zoneOf("hand", p.id), bits = [];
+  if (!mine) bits.push(`hand ${hand.count}`);
   if (p.counters.poison) bits.push(`poison ${p.counters.poison}`);
   const pool = Object.entries(p.manaPool).filter(([, n]) => n).map(([c, n]) => `${n}${c}`);
   if (pool.length) bits.push("mana " + pool.join(" "));
@@ -444,15 +481,6 @@ function playerArea(p) {
   if (hits) bits.push(`commander damage ${hits}`);
   if (p.status !== "playing") bits.push("out of the game");
   info.append(el("span", { className: "dim", textContent: bits.join(" · ") }));
-  for (const [kind, label] of [["graveyard", "Graveyard"], ["exile", "Exile"]]) {
-    const z = zoneOf(kind, p.id);
-    if (z.count) info.append(button(`${label} (${z.count})`, () => modal(`${mine ? "Your" : p.name + "'s"} ${label.toLowerCase()}`, [], seen(z.cards).map((c) => {
-      const node = cardNode(c);
-      if (node.onclick) { const act = node.onclick; node.onclick = () => { closeModal(); act(); }; }
-      return node;
-    }))));
-  }
-
   const here = battlefield().filter((c) => c.controllerId === p.id), ids = new Set(battlefield().map((c) => c.id));
   const lands = el("div", { className: "zone" }), others = el("div", { className: "zone" });
   const groups = new Map();
@@ -470,17 +498,11 @@ function playerArea(p) {
     for (const a of battlefield().filter((x) => x.attachedTo === c.id)) row.append(cardNode(a, { inPlay: true, small: true }));
   }
 
-  const command = seen(zoneOf("command", p.id).cards);
-  const commandCards = command.map((c) => {
-    const node = cardNode(c);
-    node.append(el("span", { className: "marks" }, el("span", { textContent: "★" })));
-    return node;
-  });
-  const handZone = mine ? el("div", { className: "zone hand" }, ...commandCards, ...seen(hand.cards).map((c) => cardNode(c))) : null;
-  if (!mine) others.prepend(...commandCards);
+  const handZone = mine ? el("div", { className: "zone hand" }, ...seen(hand.cards).map((c) => cardNode(c))) : null;
   const rows = (mine ? [others, lands] : [lands, others]).filter((row) => row.childElementCount);
+  const field = el("div", { className: "field" }, ...rows), board = el("div", { className: "board" }, zoneRail(p, mine), field);
 
-  const area = el("div", {}, ...(mine ? [el("div", { className: "field" }, ...rows), info, handZone] : [info, ...rows]));
+  const area = el("div", {}, ...(mine ? [board, info, handZone] : [info, board]));
   const panel = mine ? $("#mePanel") : el("div", { className: "panel" });
   const scrolled = mine ? panel.querySelector(".hand")?.scrollLeft : 0;
   panel.replaceChildren(area);
@@ -738,16 +760,17 @@ export const deckMeta = (d, friends = false) => ({ deck: d.name, cmd: d.cards.fi
 
 async function start() {
   const btn = $("#startBtn"), msg = $("#startMsg"), say = (t) => (msg.textContent = t);
-  const mine = decks[$("#myDeck").value];
-  if (!mine?.cards.length) return say("Make or import a deck first.");
+  if (!$("#myDeck").value) return say("Make or import a deck first.");
   if (!crossOriginIsolated) return say("The game engine cannot start on this address: the server is missing two security headers.");
   btn.disabled = true;
   try {
+    const mine = await pickDeck($("#myDeck").value, say);
+    if (!mine?.cards.length) throw new Error("make or import a deck first");
     await upgradeDeck(mine, say);
     if (!mine.cards.some((e) => e.cmd)) throw new Error("choose a commander for your deck first");
     const opponents = [], count = Number($("#opponents").value), pick = $("#aiDeck").value;
     for (let i = 0; i < count; i++) {
-      let d = decks[pick];
+      let d = pick === "gen" ? null : await pickDeck(pick, say, [mine, ...opponents].map((x) => x.name));
       if (pick === "gen") {
         try { d = await generate(shuffle([..."WUBRG"])[0], say); }
         catch (e) { d = mine; toast(`Could not build a random deck (${e.message}), so the AI plays a copy of yours.`); }

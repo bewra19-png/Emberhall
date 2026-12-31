@@ -1,13 +1,16 @@
 /* Solo practice: draw, mulligan and play out turns to see how a deck flows. No rules are enforced. */
 import { $, el, button, picture, preview, hidePreview, modal, shuffle } from "./util.js";
-import { decks } from "./decks.js";
+import { pickDeck } from "./precons.js";
 import { play } from "./sounds.js";
 
 let state = null, uid = 0;
 const isLand = (c) => c.type.split("—")[0].includes("Land");
 
-function start() {
-  const d = decks[$("#practiceDeck").value];
+async function start() {
+  const say = (t) => ($("#practiceMsg").textContent = t);
+  let d;
+  try { d = await pickDeck($("#practiceDeck").value, say); } catch (e) { return say("Could not load the deck: " + e.message); }
+  say("");
   if (!d?.cards.length) return ($("#practiceMsg").textContent = "Make or import a deck first.");
   const all = d.cards.flatMap((e) => Array.from({ length: e.qty }, () => ({ id: ++uid, card: e.card, cmd: e.cmd })));
   state = { deck: all, mulligans: 0 };

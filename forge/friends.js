@@ -4,6 +4,7 @@ import { Peer } from "peerjs";
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, modal } from "./util.js";
 import { decks, upgradeDeck, toEngineDeck, cleanDeck, cleanCard } from "./decks.js";
+import { pickDeck } from "./precons.js";
 import { openTable, toast, say as log, deckMeta } from "./table.js";
 
 const MAX_GUESTS = 3;
@@ -39,7 +40,7 @@ function keepRunningWhenHidden() {
 /* ---------- what arrives from another browser is not trusted ---------- */
 const text = (v, max) => String(v ?? "").slice(0, max);
 async function myDeck() {
-  const deck = decks[$("#friendDeck").value];
+  const deck = await pickDeck($("#friendDeck").value, say);
   if (!deck?.cards.length) throw new Error("Make or import a deck on the Decks tab first.");
   await upgradeDeck(deck, say);
   if (!deck.cards.some((e) => e.cmd)) throw new Error("Choose a commander for your deck first.");
@@ -340,7 +341,7 @@ async function join(code) {
             return;
           }
           tries = 0;
-          const own = decks[$("#friendDeck").value];
+          const own = await pickDeck($("#friendDeck").value, () => {}).catch(() => null);
           table = openTable(msg.cards.map(cleanCard), text(msg.intro, 200), undefined, own ? deckMeta(own, true) : {});
           (await table).connect({
             respond: (promptId, action) => current.conn?.open && current.conn.send({ t: "respond", promptId, action }),

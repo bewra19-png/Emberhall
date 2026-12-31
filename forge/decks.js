@@ -1,3 +1,4 @@
+import { preconOptions } from "./precons.js";
 import { $, esc, shuffle, el, picture, preview, hidePreview, modal } from "./util.js";
 
 const API = "https://api.scryfall.com", sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,9 +94,11 @@ export function show(index) { cur = index; save(); render(); }
 /* Which cards Forge knows. The list is large, so it is loaded only once the page is up. */
 let forge = null;
 function loadForgeCards() {
-  import("virtual:forge-cards").then((m) => { forge = new Set(m.default.split("\n")); render(); }).catch(() => {});
+  import("virtual:forge-cards").then((m) => { forge = new Set(m.default.split("\n")); dispatchEvent(new Event("emberhall:forge")); }).catch(() => {});
 }
 const inForge = (c) => !forge || engineName(c).split(" // ").every((n) => forge.has(n.toLowerCase()));
+
+export const missingNames = (names) => (forge ? names.filter((n) => !forge.has(n.toLowerCase())) : []);
 
 /* decks saved by an earlier version do not record which mana a card makes */
 const asked = new Set();
@@ -262,20 +265,21 @@ function manaBalance(d) {
 }
 
 export function render() {
-  const practice = $("#practiceDeck").value;
   const opts = decks.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join("");
   $("#deckSel").innerHTML = opts || "<option>No decks yet</option>";
   $("#deckSel").value = cur;
-  const friend = $("#friendDeck").value;
-  $("#friendDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
-  $("#friendDeck").value = friend && decks[friend] ? friend : cur;
-  const mine = $("#myDeck").value, theirs = $("#aiDeck").value;
-  $("#myDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
-  $("#myDeck").value = mine && decks[mine] ? mine : cur;
-  $("#aiDeck").innerHTML = '<option value="gen">Random deck</option>' + opts;
-  if (theirs === "gen" || decks[theirs]) $("#aiDeck").value = theirs;
-  $("#practiceDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
-  $("#practiceDeck").value = practice && decks[practice] ? practice : cur;
+  /* the other pickers offer the precons too, and keep what was chosen */
+  const mine = opts ? `<optgroup label="Your decks">${opts}</optgroup>` : "";
+  const fill = (id, html, fallback) => {
+    const node = $(id), was = node.value;
+    node.innerHTML = html;
+    node.value = was;
+    if (!was || node.selectedIndex < 0) node.value = fallback;
+    if (node.selectedIndex < 0) node.selectedIndex = 0;
+  };
+  const own = decks.length ? String(cur) : "";
+  for (const id of ["#myDeck", "#friendDeck", "#practiceDeck"]) fill(id, mine + preconOptions() || '<option value="">Make a deck first</option>', own);
+  fill("#aiDeck", '<option value="gen">Random quick deck</option>' + preconOptions(true) + mine, "gen");
   dispatchEvent(new Event("emberhall:decks"));
   const d = deck();
   renderGrid();
