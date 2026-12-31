@@ -4,7 +4,7 @@ import { Peer } from "peerjs";
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, modal } from "./util.js";
 import { decks, upgradeDeck, toEngineDeck, cleanDeck, cleanCard } from "./decks.js";
-import { openTable, toast, say as log } from "./table.js";
+import { openTable, toast, say as log, deckMeta } from "./table.js";
 
 const MAX_GUESTS = 3;
 const say = (text) => ($("#friendMsg").textContent = text);
@@ -210,7 +210,7 @@ async function startHosted() {
   const cards = all.flatMap((d) => d.cards.map((e) => e.card));
   const intro = "Playing with " + names.join(", ") + ".";
   try {
-    const table = await openTable(cards, intro);
+    const table = await openTable(cards, intro, undefined, deckMeta(mine, true));
     keepRunningWhenHidden();
     current.intro = { cards, intro };
     current.guests.forEach((g, i) => {
@@ -340,7 +340,8 @@ async function join(code) {
             return;
           }
           tries = 0;
-          table = openTable(msg.cards.map(cleanCard), text(msg.intro, 200));
+          const own = decks[$("#friendDeck").value];
+          table = openTable(msg.cards.map(cleanCard), text(msg.intro, 200), undefined, own ? deckMeta(own, true) : {});
           (await table).connect({
             respond: (promptId, action) => current.conn?.open && current.conn.send({ t: "respond", promptId, action }),
             /* leaving on purpose gives up the seat */

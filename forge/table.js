@@ -4,6 +4,8 @@ import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffl
 import { tokenImage } from "./tokens.js";
 import { newBackground } from "./theme.js";
 import * as fx from "./fx.js";
+import { arrows, banner } from "./arrows.js";
+import { record } from "./history.js";
 import { play, soundOn, setSound } from "./sounds.js";
 import { decks, generate, toEngineDeck, upgradeDeck, fetchCards } from "./decks.js";
 
@@ -513,6 +515,7 @@ function stackBox() {
       if (game.ui.targets.some((t) => t.id === ref.id)) item.classList.add("chosen");
       item.onclick = () => toggleTarget(ref);
     }
+    item.dataset.stack = s.id;
     return item;
   })));
 }
@@ -538,6 +541,26 @@ function renderAll() {
   const me = player(game.meId);
   if (me) playerArea(me);
   fx.after(was);
+  arrows(links());
+}
+
+/* who is aiming at what: attacks (including ones not yet confirmed), blocks and targets */
+function links() {
+  if (game.over) return [];
+  const out = [], input = game.auto ? null : game.prompt?.input;
+  const card = (id) => ({ kind: "card", id }), end = (id) => (player(id) ? { kind: "player", id } : card(id));
+  for (const c of battlefield()) {
+    const at = c.attackingPlayerId ?? c.attackingCardId ?? c.attackTargetId;
+    if (c.isAttacking && at) out.push({ from: card(c.id), to: end(at), kind: "attack" });
+  }
+  if (input?.type === "chooseAttackers") for (const [id, at] of game.ui.attacks) out.push({ from: card(id), to: end(at), kind: "attack" });
+  for (const a of game.view.combatAssignments) out.push({ from: card(a.blockerId), to: card(a.attackerId), kind: "block" });
+  if (input?.type === "chooseBlockers") for (const [id, at] of game.ui.blocks) out.push({ from: card(id), to: card(at), kind: "block" });
+  for (const s of game.view.stack) for (const t of s.targets) {
+    const to = t.kind === "player" ? { kind: "player", id: t.id } : t.kind === "spell" ? { kind: "spell", id: t.id } : card(t.id);
+    out.push({ from: { kind: "spell", id: s.id }, to, kind: "aim" });
+  }
+  return out;
 }
 
 /* ---------- engine events ---------- */
@@ -592,6 +615,7 @@ function onPrompt(prompt) {
 function narrate(old, view) {
   if (!old) return;
   if (view.turn !== old.turn) {
+    banner(view.activePlayerId === game.meId ? "Your turn" : `${nameOf(view.activePlayerId)}'s turn`, view.activePlayerId === game.meId);
     log(`Turn ${view.turn}: ${view.activePlayerId === game.meId ? "you" : nameOf(view.activePlayerId)}`);
     /* "new" marks last from the end of your turn until your next turn ends */
     if (old.activePlayerId === game.meId) game.fresh.clear();
@@ -629,6 +653,9 @@ function finish() {
   game.over = winner === game.meId ? "You win!" : me && me.status !== "playing" ? "You lost." : winner ? `${nameOf(winner)} wins.`
     : game.view?.turn ? "The game is over." : "Forge could not start this game. A card in one of the decks is probably the cause, so please send Claude both deck lists.";
   game.prompt = null;
+  /* only games that reached a result go into the record */
+  if (game.view?.turn && (winner || (me && me.status !== "playing"))) record({ ...game.meta, t: Date.now(), against: players().filter((p) => p.id !== game.meId).map((p) => p.name), result: winner === game.meId ? "win" : "loss", turns: game.view.turn });
+  arrows([]);
   if (winner === game.meId) play("win", 500);
   else if (game.view?.turn) play("lose", 500);
   log(game.over);
@@ -649,7 +676,7 @@ function onError(error) {
 
 /* ---------- starting and leaving ---------- */
 /* Lays out an empty table. The caller then connects whatever runs the game and passes its messages in. */
-export async function openTable(cards, intro, progress = () => {}) {
+export async function openTable(cards, intro, progress = () => {}, meta = {}) {
   if (game) quit();
   const images = new Map();
   for (const c of cards) {
@@ -657,7 +684,7 @@ export async function openTable(cards, intro, progress = () => {}) {
     images.set(front.toLowerCase(), c);
     if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
   }
-  const current = (game = { images, view: null, prompt: null, fresh: new Set(), early: [] });
+  const current = (game = { images, meta, view: null, prompt: null, fresh: new Set(), early: [] });
   $("#setup").style.display = "none";
   $("#table").style.display = "";
   newBackground();
@@ -697,6 +724,8 @@ function quit() {
   game?.engine?.dispose();
   game = null;
   fx.reset();
+  arrows([]);
+  document.querySelector(".banner")?.remove();
   closeModal();
   hidePreview();
   $("#table").style.display = "none";
@@ -704,6 +733,8 @@ function quit() {
   $("#setup").style.display = "";
   $("#log").replaceChildren();
 }
+
+export const deckMeta = (d, friends = false) => ({ deck: d.name, cmd: d.cards.filter((e) => e.cmd).map((e) => e.card.name).join(" + "), friends });
 
 async function start() {
   const btn = $("#startBtn"), msg = $("#startMsg"), say = (t) => (msg.textContent = t);
@@ -726,7 +757,7 @@ async function start() {
       opponents.push(d);
     }
     const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
-    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say);
+    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, deckMeta(mine));
     say("Loading the game engine. The first time can take half a minute...");
     const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });

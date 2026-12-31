@@ -1,6 +1,6 @@
 # Emberhall
 
-A Commander deck builder with a table for playing against AI opponents, or with friends, in the browser.
+A Commander deck builder with a table for playing against AI opponents, or with friends, in the browser, plus solo practice and a record of your games.
 
 Friends' games connect browser to browser through [PeerJS](https://peerjs.com). The host's browser runs the game.
 
