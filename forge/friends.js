@@ -3,7 +3,7 @@
 import { Peer } from "peerjs";
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, modal } from "./util.js";
-import { decks, upgradeDeck, toEngineDeck } from "./decks.js";
+import { decks, upgradeDeck, toEngineDeck, cleanDeck, cleanCard } from "./decks.js";
 import { openTable, toast, say as log } from "./table.js";
 
 const MAX_GUESTS = 3;
@@ -38,18 +38,6 @@ function keepRunningWhenHidden() {
 
 /* ---------- what arrives from another browser is not trusted ---------- */
 const text = (v, max) => String(v ?? "").slice(0, max);
-const scryfall = (url) => (typeof url === "string" && url.startsWith("https://cards.scryfall.io/") ? url : "");
-function cleanCard(c) {
-  return {
-    name: text(c?.name, 150), layout: text(c?.layout, 30), cost: text(c?.cost, 80), mv: Number(c?.mv) || 0, type: text(c?.type, 200), text: text(c?.text, 3000),
-    ci: Array.isArray(c?.ci) ? c.ci.filter((x) => "WUBRG".includes(x)).slice(0, 5) : [], img: scryfall(c?.img), img2: scryfall(c?.img2), legal: true,
-  };
-}
-function cleanDeck(d) {
-  if (!Array.isArray(d?.cards) || !d.cards.length || d.cards.length > 260) return null;
-  return { name: text(d.name, 60), cards: d.cards.map((e) => ({ card: cleanCard(e?.card), qty: Math.min(Math.max(1, Number(e?.qty) | 0), 99), cmd: Boolean(e?.cmd) })) };
-}
-
 async function myDeck() {
   const deck = decks[$("#friendDeck").value];
   if (!deck?.cards.length) throw new Error("Make or import a deck on the Decks tab first.");

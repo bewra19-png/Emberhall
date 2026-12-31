@@ -28,11 +28,20 @@
       <div class="panel"><h3>Quick deck</h3>
         <p class="dim">A random 100-card deck with a legendary commander, creatures, ramp, card draw and removal.</p>
         <div class="row"><select id="genColor"><option value="G">Green</option><option value="R">Red</option><option value="W">White</option><option value="B">Black</option><option value="U">Blue</option></select><button id="genBtn">Generate</button></div></div>
+      <div class="panel"><h3>Backup</h3>
+        <p class="dim">Your decks are stored in this browser only. Save them all to a file, and load that file to get them back here or on another device.</p>
+        <div class="row"><button id="saveBackup">Save backup</button><button id="loadBackup">Load backup</button><input type="file" id="backupFile" accept=".json,application/json" hidden></div>
+        <div id="backupStatus" class="dim" role="status"></div></div>
     </div>
     <div>
       <div class="panel"><h3>Add a card</h3><div class="row"><input id="addName" list="ac" placeholder="Card name" autocomplete="off"><datalist id="ac"></datalist><button id="addBtn">Add</button></div></div>
       <div class="panel" id="stats"></div>
-      <div class="panel"><h3>Cards</h3><p class="dim">Click a card to set it as commander or remove it.</p><div id="deckGrid" class="grid"></div></div>
+      <div class="panel"><h3>Cards</h3><div class="row filters">
+          <input id="find" type="search" placeholder="Search name, type or card text" aria-label="Search your cards">
+          <select id="findType" aria-label="Card type"><option value="">All types</option><option>Creatures</option><option>Planeswalkers</option><option>Instants</option><option>Sorceries</option><option>Artifacts</option><option>Enchantments</option><option>Battles</option><option>Lands</option></select>
+          <select id="findColor" aria-label="Card color"><option value="">All colors</option><option value="W">White</option><option value="U">Blue</option><option value="B">Black</option><option value="R">Red</option><option value="G">Green</option><option value="C">Colorless</option></select>
+        </div>
+        <p class="dim">Click a card to set it as commander or remove it. <span id="findCount"></span></p><div id="deckGrid"></div></div>
     </div>
   </div>
 </section>
