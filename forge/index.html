@@ -12,7 +12,7 @@
 <div id="embers" aria-hidden="true"></div>
 <header>
   <div class="logo" id="homeLink"><img src="/flame.svg" alt="" width="28" height="28"><span>Emberhall</span></div>
-  <nav class="row"><button data-v="home" class="on">Home</button><button data-v="decks">Decks</button><button data-v="play">Play</button><button data-v="practice">Practice</button></nav>
+  <nav class="row"><button data-v="home" class="on">Home</button><button data-v="decks">Decks</button><button data-v="precons">Precons</button><button data-v="play">Play</button><button data-v="practice">Practice</button></nav>
 </header>
 <main>
 <section id="v-home" class="view on">
@@ -27,6 +27,13 @@
     <p class="dim">Try your opening hands and first turns. No opponent and no rules: you move the cards yourself.</p>
     <p id="practiceMsg" class="warn" role="status"></p></div>
   <div id="practiceTable"></div>
+</section>
+
+<section id="v-precons" class="view">
+  <div class="panel"><h2>Official Commander precons</h2>
+    <div class="row filters"><input id="preFind" type="search" placeholder="Search deck, set or commander" aria-label="Search precons"><select id="preYear" aria-label="Year"><option value="">All years</option></select></div>
+    <p class="dim"><span id="preCount"></span></p><p id="preMsg" class="warn" role="status"></p></div>
+  <div id="preList"></div>
 </section>
 
 <section id="v-decks" class="view">
@@ -116,7 +123,7 @@
 <div id="modal"><div class="panel" id="modalBody"></div></div>
 <div id="preview"></div>
 <div id="toast" role="alert"></div>
-<footer>Emberhall is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC. Card data and images come from Scryfall. Game rules and AI by <a href="https://github.com/Card-Forge/forge" style="color:var(--gold)">Forge</a> (GPL-3.0) via <a href="https://www.npmjs.com/package/@manabrew/forge-wasm" style="color:var(--gold)">@manabrew/forge-wasm</a> (AGPL-3.0). Emberhall is free software under AGPL-3.0: <a href="https://github.com/bewra19-png/Emberhall" style="color:var(--gold)">source code</a>.</footer>
+<footer>Emberhall is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC. Precon lists from <a href="https://github.com/taw/magic-preconstructed-decks-data">taw's deck data</a>. Card data and images come from Scryfall. Game rules and AI by <a href="https://github.com/Card-Forge/forge" style="color:var(--gold)">Forge</a> (GPL-3.0) via <a href="https://www.npmjs.com/package/@manabrew/forge-wasm" style="color:var(--gold)">@manabrew/forge-wasm</a> (AGPL-3.0). Emberhall is free software under AGPL-3.0: <a href="https://github.com/bewra19-png/Emberhall" style="color:var(--gold)">source code</a>.</footer>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

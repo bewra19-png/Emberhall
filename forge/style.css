@@ -66,7 +66,7 @@ body.playing footer{padding:8px 14px}body.playing header{padding:6px 14px}body.p
 #preview img{width:100%;border-radius:10px;display:block}
 @media(max-width:800px){
   #table{display:flex;flex-direction:column;height:auto;min-height:0}
-  .players{flex:none;flex-direction:column}.players>.panel{flex:none;--cw:50px}
+  .players{flex:none;flex-direction:column}.board{flex-direction:column}.rail{grid-template-columns:repeat(4,auto);justify-content:start}.players>.panel{flex:none;--cw:50px}
   #mePanel{flex:none;--cw:56px}#mePanel .hand{--cw:76px}
   #promptBar{position:sticky;top:0;z-index:5}
   #stackBox,#spot{max-height:none}#logPanel{flex:none;max-height:160px}
@@ -139,3 +139,20 @@ body.playing #embers{z-index:0;opacity:.55}body.playing header,body.playing main
 @media(prefers-reduced-motion:reduce){.banner{animation:none}}
 @media(max-width:800px){header nav button{padding:5px 9px}}
 .tile .row{gap:5px;flex-wrap:nowrap}.tile .row button{padding:5px 9px}#record>button{margin-top:10px}
+/* precons */
+#preList{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.precon{display:flex;flex-direction:column;gap:3px;margin:0}.precon .row{margin-top:auto;padding-top:6px}
+.listing{columns:2 220px;text-align:left;font-size:13px;width:100%}
+/* commander, deck, graveyard and exile */
+.board{display:flex;gap:8px;min-width:0}.board>.field{flex:1;min-width:0}
+.rail{display:grid;grid-template-columns:repeat(2,auto);gap:4px 6px;align-content:start;flex:none}
+.players .rail{--cw:clamp(30px,5.4vh,60px)}.players.many .rail{--cw:clamp(26px,4.2vh,46px)}#mePanel .rail{--cw:clamp(40px,7.6vh,84px);align-content:end}
+.slot{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:10px;color:var(--dim);white-space:nowrap}
+.slot .holder{width:var(--cw);aspect-ratio:488/680;border:1px dashed #ffc25a66;border-radius:6px;background:#0005;display:flex;align-items:center;justify-content:center;position:relative}
+.slot.commander .holder{border:1px solid var(--gold);box-shadow:0 0 8px #ffc25a55}
+.slot .holder>.card{margin:0;width:100%;height:100%}
+.slot.pair .holder>.card{position:absolute;width:82%;height:82%;left:0;top:0}.slot.pair .holder>.card+.card{left:18%;top:18%}
+.back{width:100%;height:100%;border-radius:6px;position:relative;background:radial-gradient(ellipse 60% 45% at center,#a5672f,#3b1f10 75%);box-shadow:2px 2px 0 #1a0d06,4px 4px 0 #000a}
+.back img{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}
+@media(max-width:800px){.players .rail,#mePanel .rail{--cw:44px;grid-template-columns:repeat(4,auto);justify-content:start}}
+@media(max-width:480px){header nav{display:flex;gap:4px;width:100%}header nav button{flex:1 1 auto;padding:5px 4px;font-size:13px}}
