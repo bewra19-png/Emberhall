@@ -262,6 +262,7 @@ function manaBalance(d) {
 }
 
 export function render() {
+  const practice = $("#practiceDeck").value;
   const opts = decks.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join("");
   $("#deckSel").innerHTML = opts || "<option>No decks yet</option>";
   $("#deckSel").value = cur;
@@ -273,6 +274,9 @@ export function render() {
   $("#myDeck").value = mine && decks[mine] ? mine : cur;
   $("#aiDeck").innerHTML = '<option value="gen">Random deck</option>' + opts;
   if (theirs === "gen" || decks[theirs]) $("#aiDeck").value = theirs;
+  $("#practiceDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
+  $("#practiceDeck").value = practice && decks[practice] ? practice : cur;
+  dispatchEvent(new Event("emberhall:decks"));
   const d = deck();
   renderGrid();
   if (!d || !d.cards.length) {
