@@ -21,7 +21,25 @@ export function slim(c) {
     type: f.type_line || c.type_line || "", text: f.oracle_text || c.oracle_text || "", ci: c.color_identity || [],
     img: (f.image_uris || c.image_uris || {}).normal || "", img2: back?.image_uris?.normal || "",
     legal: !c.legalities || c.legalities.commander !== "banned",
+    makes: c.produced_mana || [],
   };
+}
+
+/* decks arriving from outside (a friend, a backup file) keep only known fields and Scryfall pictures */
+const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+const picUrl = (url) => (typeof url === "string" && url.startsWith("https://cards.scryfall.io/") ? url : "");
+const colorList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.length === 1 && "WUBRGC".includes(x)).slice(0, 6) : []);
+export function cleanCard(c) {
+  return {
+    name: text(c?.name, 150), layout: text(c?.layout, 30), cost: text(c?.cost, 80), mv: Number(c?.mv) || 0, type: text(c?.type, 200), text: text(c?.text, 3000),
+    ci: colorList(c?.ci), img: picUrl(c?.img), img2: picUrl(c?.img2), legal: c?.legal !== false,
+    ...(Array.isArray(c?.makes) ? { makes: colorList(c.makes) } : {}),
+  };
+}
+export function cleanDeck(d) {
+  if (!Array.isArray(d?.cards) || !d.cards.length || d.cards.length > 260) return null;
+  const cards = d.cards.map((e) => ({ card: cleanCard(e?.card), qty: Math.min(Math.max(1, Number(e?.qty) | 0), 99), cmd: Boolean(e?.cmd) }));
+  return cards.every((e) => e.card.name) ? { name: text(d.name, 60) || "Deck", cards } : null;
 }
 const is = (c, t) => c.type.split("—")[0].includes(t);
 /* split cards and rooms are known by both names, every other two-faced card by its front */
@@ -70,6 +88,28 @@ export function save() {
   try { localStorage.setItem("emberhall.decks", JSON.stringify(decks)); } catch { say("Could not save in this browser. Use Copy list to keep your deck."); }
 }
 const deck = () => decks[cur];
+export function show(index) { cur = index; save(); render(); }
+
+/* Which cards Forge knows. The list is large, so it is loaded only once the page is up. */
+let forge = null;
+function loadForgeCards() {
+  import("virtual:forge-cards").then((m) => { forge = new Set(m.default.split("\n")); render(); }).catch(() => {});
+}
+const inForge = (c) => !forge || engineName(c).split(" // ").every((n) => forge.has(n.toLowerCase()));
+
+/* decks saved by an earlier version do not record which mana a card makes */
+const asked = new Set();
+async function addManaInfo(d) {
+  const old = d.cards.filter((e) => !e.card.makes && !asked.has(e.card.name));
+  if (!old.length) return;
+  old.forEach((e) => asked.add(e.card.name));
+  try {
+    const found = await fetchCards(old.map((e) => e.card.name), () => {});
+    for (const e of d.cards) if (!e.card.makes) e.card = found.get(key(e.card.name)) ?? { ...e.card, makes: [] };
+    save(); render();
+  } catch { old.forEach((e) => asked.delete(e.card.name)); }
+}
+
 function ensureDeck() {
   if (!deck()) { decks.push({ name: "New deck", cards: [] }); cur = decks.length - 1; }
   return deck();
@@ -160,12 +200,13 @@ export async function upgradeDeck(d, progress) {
 }
 
 function deckCard(e) {
-  const c = e.card, node = el("button", { className: "card" + (e.cmd ? " sel" : ""), type: "button" });
-  node.setAttribute("aria-label", c.name);
+  const c = e.card, node = el("button", { className: "card" + (e.cmd ? " sel" : "") + (inForge(c) ? "" : " missing"), type: "button" });
+  node.setAttribute("aria-label", c.name + (inForge(c) ? "" : " (not in Forge)"));
   node.append(el("b", { textContent: c.name }), el("br"), c.type);
   if (c.img) node.append(picture(c.img, c.name));
   const mark = (e.cmd ? "★ " : "") + (e.qty > 1 ? "×" + e.qty : "");
   if (mark) node.append(el("span", { className: "badge", textContent: mark }));
+  if (!inForge(c)) node.append(el("span", { className: "flag", textContent: "Not in Forge" }));
   node.onmouseenter = () => preview(c.img, c.img ? "" : c.text);
   node.onmouseleave = hidePreview;
   node.onclick = () => modal(c.name, [
@@ -176,33 +217,82 @@ function deckCard(e) {
   return node;
 }
 
+const TYPES = [["Creature", "Creatures"], ["Planeswalker", "Planeswalkers"], ["Instant", "Instants"], ["Sorcery", "Sorceries"], ["Artifact", "Artifacts"], ["Enchantment", "Enchantments"], ["Battle", "Battles"], ["Land", "Lands"]];
+/* a land counts as a land even when it is also a creature or an artifact */
+const group = (c) => (is(c, "Land") ? "Lands" : TYPES.find(([t]) => is(c, t))?.[1] ?? "Other");
+const total = (list) => list.reduce((a, e) => a + e.qty, 0);
+
+function matches(e) {
+  const c = e.card, words = $("#find").value.trim().toLowerCase().split(/\s+/), type = $("#findType").value, color = $("#findColor").value;
+  const hay = `${c.name} ${c.type} ${c.text} ${c.cost}`.toLowerCase();
+  return words.every((w) => hay.includes(w)) && (!type || group(c) === type) && (!color || (color === "C" ? !c.ci.length : c.ci.includes(color)));
+}
+function renderGrid() {
+  const d = deck(), grid = $("#deckGrid"), count = $("#findCount");
+  grid.replaceChildren();
+  count.textContent = "";
+  if (!d?.cards.length) return;
+  const shown = d.cards.filter(matches).sort((a, b) => a.card.mv - b.card.mv || a.card.name.localeCompare(b.card.name));
+  if (shown.length !== d.cards.length) count.textContent = shown.length ? `Showing ${total(shown)} of ${total(d.cards)} cards.` : "No cards match.";
+  const groups = [["Commander", shown.filter((e) => e.cmd)], ...[...TYPES.map((t) => t[1]), "Other"].map((g) => [g, shown.filter((e) => !e.cmd && group(e.card) === g)])];
+  for (const [title, list] of groups) {
+    if (!list.length) continue;
+    grid.append(el("h4", { textContent: `${title} (${total(list)})` }), el("div", { className: "grid" }, ...list.map(deckCard)));
+  }
+}
+
+const COLORS = [["W", "White"], ["U", "Blue"], ["B", "Black"], ["R", "Red"], ["G", "Green"], ["C", "Colorless"]];
+/* the colored symbols the deck asks for, against the cards that can make each color */
+function manaBalance(d) {
+  if (d.cards.some((e) => !e.card.makes)) return '<p class="dim">Loading mana information...</p>';
+  const pips = Object.fromEntries(COLORS.map(([k]) => [k, 0]));
+  for (const { card: c, qty } of d.cards)
+    for (const [symbol] of c.cost.matchAll(/\{[^}]+\}/g))
+      for (const [k] of COLORS) if (symbol.includes(k)) pips[k] += qty;
+  const all = Object.values(pips).reduce((a, b) => a + b, 0);
+  const own = new Set(d.cards.filter((e) => e.cmd).flatMap((e) => e.card.ci));
+  const makers = (k, land) => total(d.cards.filter((e) => e.card.makes.includes(k) && is(e.card, "Land") === land));
+  const rows = COLORS.filter(([k]) => pips[k] || own.has(k)).map(([k, name]) => {
+    const share = all ? Math.round((pips[k] / all) * 100) : 0;
+    return `<tr><th><i class="pip ${k}"></i>${name}</th><td>${pips[k]} <span class="dim">(${share}%)</span><div class="meter"><div class="${k}" style="width:${share}%"></div></div></td><td>${makers(k, true)}</td><td>${makers(k, false)}</td></tr>`;
+  });
+  if (!rows.length) return "";
+  return `<h4>Color and mana balance</h4><table class="mana"><tr><th>Color</th><th>Symbols in costs</th><th>Lands making it</th><th>Other sources</th></tr>${rows.join("")}</table>
+  <p class="dim">Fetch lands and other cards that search for a land are not counted as sources.</p>`;
+}
+
 export function render() {
   const opts = decks.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join("");
   $("#deckSel").innerHTML = opts || "<option>No decks yet</option>";
   $("#deckSel").value = cur;
+  const friend = $("#friendDeck").value;
+  $("#friendDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
+  $("#friendDeck").value = friend && decks[friend] ? friend : cur;
   const mine = $("#myDeck").value, theirs = $("#aiDeck").value;
   $("#myDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
   $("#myDeck").value = mine && decks[mine] ? mine : cur;
   $("#aiDeck").innerHTML = '<option value="gen">Random deck</option>' + opts;
   if (theirs === "gen" || decks[theirs]) $("#aiDeck").value = theirs;
-  const d = deck(), grid = $("#deckGrid");
-  grid.replaceChildren();
+  const d = deck();
+  renderGrid();
   if (!d || !d.cards.length) {
     $("#stats").innerHTML = '<h3>Stats</h3><p class="dim">Import a list, generate a quick deck, or add cards one by one.</p>';
     return;
   }
-  for (const e of [...d.cards].sort((a, b) => b.cmd - a.cmd || a.card.mv - b.card.mv)) grid.append(deckCard(e));
-  const n = d.cards.reduce((a, e) => a + e.qty, 0), spells = d.cards.filter((e) => !is(e.card, "Land")), curve = Array(8).fill(0);
+  const n = total(d.cards), spells = d.cards.filter((e) => !is(e.card, "Land")), curve = Array(8).fill(0);
   spells.forEach((e) => (curve[Math.min(7, Math.floor(e.card.mv))] += e.qty));
-  const count = (f) => d.cards.filter((e) => f(e.card)).reduce((a, e) => a + e.qty, 0), max = Math.max(1, ...curve), ns = spells.reduce((a, e) => a + e.qty, 0);
-  const probs = validate(d);
+  const count = (f) => total(d.cards.filter((e) => f(e.card))), max = Math.max(1, ...curve), ns = total(spells);
+  const probs = validate(d), gone = d.cards.filter((e) => !inForge(e.card));
   $("#stats").innerHTML = `<h3>${esc(d.name)}</h3><p>${n} cards · ${count((c) => is(c, "Land"))} lands · ${count((c) => is(c, "Creature"))} creatures · average mana value ${(spells.reduce((a, e) => a + e.card.mv * e.qty, 0) / (ns || 1)).toFixed(2)}</p>
+  ${gone.length ? `<div class="warn notice"><b>Forge does not have ${gone.length === 1 ? "this card" : "these cards"} yet, so the game will leave ${gone.length === 1 ? "it" : "them"} out:</b><br>${gone.map((e) => esc(e.card.name)).join("<br>")}</div>` : ""}
   <div class="bar" style="margin-bottom:26px">${curve.map((v, i) => `<div style="height:${(v / max) * 100}%" title="${v} cards"><span>${i === 7 ? "7+" : i}: ${v}</span></div>`).join("")}</div>
-  ${probs.length ? `<div class="warn">${probs.slice(0, 8).map(esc).join("<br>")}${probs.length > 8 ? "<br>and more" : ""}</div>` : "<div>✓ Legal Commander deck</div>"}`;
+  ${probs.length ? `<div class="warn">${probs.slice(0, 8).map(esc).join("<br>")}${probs.length > 8 ? "<br>and more" : ""}</div>` : "<div>✓ Legal Commander deck</div>"}
+  ${manaBalance(d)}`;
+  addManaInfo(d);
 }
 
 export function initDecks() {
-  $("#deckSel").onchange = (e) => { cur = +e.target.value; render(); };
+  $("#deckSel").onchange = (e) => { cur = +e.target.value; $("#find").value = $("#findType").value = $("#findColor").value = ""; render(); };
   $("#newDeck").onclick = () => { decks.push({ name: $("#deckName").value.trim() || "New deck", cards: [] }); cur = decks.length - 1; save(); render(); };
   $("#delDeck").onclick = () => deck() && modal(`Delete "${deck().name}"?`, [["Delete", () => { decks.splice(cur, 1); cur = 0; save(); render(); }]]);
   $("#importBtn").onclick = importList;
@@ -238,5 +328,7 @@ export function initDecks() {
       $("#addName").value = ""; save(); render(); say("Added " + card.name);
     } catch (x) { say(x.message); }
   };
+  for (const id of ["#find", "#findType", "#findColor"]) $(id).oninput = renderGrid;
   render();
+  loadForgeCards();
 }

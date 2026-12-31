@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@fontsource/cinzel": "6.0.1",
-    "@manabrew/forge-wasm": "0.2.0"
+    "@manabrew/forge-wasm": "0.2.0",
+    "peerjs": "1.5.5"
   },
   "devDependencies": {
     "vite": "8.4.6"

@@ -11,8 +11,9 @@ const STEPS = { untap: "Untap", upkeep: "Upkeep", draw: "Draw", main1: "Main pha
 const DESTINATIONS = { libraryTop: "Top of library", libraryBottom: "Bottom of library", graveyard: "Graveyard", exile: "Exile", hand: "Hand" };
 const COLORS = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless" };
 
+export const say = (text) => log(text);
 const log = (text) => $("#log").prepend(el("div", { textContent: text }));
-function toast(text) {
+export function toast(text) {
   const t = $("#toast");
   t.textContent = text;
   t.style.display = "block";
@@ -243,7 +244,7 @@ function questionBar() {
   const turn = game.view ? `Turn ${game.view.turn}, ${nameOf(game.view.activePlayerId) === "You" ? "your turn" : nameOf(game.view.activePlayerId) + "'s turn"}: ${STEPS[game.view.step] ?? game.view.step}` : "Shuffling up...";
   let head = input?.presentation?.title || turn, body = input?.presentation?.description || input?.presentation?.text || "";
   if (prompt?.sourceCard && input.type !== "chooseAction") body = [prompt.sourceCard.identity.name, prompt.sourceAbilityText, body].filter(Boolean).join(": ");
-  if (game.over) { head = game.over; body = ""; buttons.push(button("New game", quit, "go")); }
+  if (game.over) { head = game.over; body = ""; buttons.push(button("New game", () => (game.engine?.leaveWarning && !game.view?.gameOver ? modal(game.engine.leaveWarning, [["Leave", quit]]) : quit()), "go")); }
   else if (!input) body = game.view?.stack.length ? "Watch the stack..." : "Waiting for the other players...";
   else switch (input.type) {
     case "mulligan": {
@@ -639,6 +640,50 @@ function onError(error) {
 }
 
 /* ---------- starting and leaving ---------- */
+/* Lays out an empty table. The caller then connects whatever runs the game and passes its messages in. */
+export async function openTable(cards, intro, progress = () => {}) {
+  if (game) quit();
+  const images = new Map();
+  for (const c of cards) {
+    const [front, back] = c.name.split(" // ");
+    images.set(front.toLowerCase(), c);
+    if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
+  }
+  const current = (game = { images, view: null, prompt: null, fresh: new Set(), early: [] });
+  $("#setup").style.display = "none";
+  $("#table").style.display = "";
+  newBackground();
+  document.body.classList.add("playing");
+  $("#promptTitle").textContent = "Shuffling up...";
+  for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#spot", "#log"]) $(id).replaceChildren();
+  log(intro);
+  /* basic lands and the like may have been saved without a picture */
+  const missing = [...images.values()].filter((c) => !c.img).map((c) => c.name);
+  if (missing.length) fetchCards(missing, progress).then((found) => { for (const [k, c] of found) images.set(k, c); if (game === current) renderAll(); }).catch(() => {});
+
+  const handle = { state: (m) => onState(m.state), prompt: (m) => onPrompt(m.prompt), error: (m) => onError(m.error) };
+  return {
+    connect(engine) {
+      if (game === current) current.engine = engine;
+      else engine.dispose();
+    },
+    receive(message) {
+      if (game === current) handle[message.kind]?.(message);
+    },
+    /* the other side is gone */
+    ended(why) {
+      if (game !== current) return;
+      clearTimeout(current.timer);
+      current.over = why;
+      current.prompt = null;
+      current.engine = null;
+      log(why);
+      if (current.view) renderAll();
+      else { quit(); toast(why); }
+    },
+  };
+}
+
 function quit() {
   clearTimeout(game?.timer);
   game?.engine?.dispose();
@@ -671,28 +716,12 @@ async function start() {
       await upgradeDeck(d, say);
       opponents.push(d);
     }
-    const images = new Map();
-    for (const d of [mine, ...opponents]) for (const { card: c } of d.cards) {
-      const [front, back] = c.name.split(" // ");
-      images.set(front.toLowerCase(), c);
-      if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
-    }
-    /* basic lands and the like may have been saved without a picture */
-    const missing = [...images.values()].filter((c) => !c.img).map((c) => c.name);
-    if (missing.length) for (const [k, c] of await fetchCards(missing, say).catch(() => new Map())) images.set(k, c);
-
+    const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
+    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say);
     say("Loading the game engine. The first time can take half a minute...");
-    const current = (game = { images, view: null, prompt: null, fresh: new Set() });
-    const guard = (fn) => (x) => { if (game === current) fn(x); };
-    current.engine = await createForgeEngine({ onState: guard(onState), onPrompt: guard(onPrompt), onError: guard(onError) });
-    $("#setup").style.display = "none";
-    $("#table").style.display = "";
-    newBackground();
-    document.body.classList.add("playing");
-    $("#promptTitle").textContent = "Shuffling up...";
-    for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#spot", "#log"]) $(id).replaceChildren();
-    log("Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".");
-    await current.engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
+    const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
+    table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
+    await engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
     say("");
   } catch (error) {
     quit();
@@ -703,6 +732,6 @@ async function start() {
 
 export function initTable() {
   $("#startBtn").onclick = start;
-  $("#quitBtn").onclick = () => (game?.over ? quit() : modal("Leave this game?", [["Leave", quit]]));
+  $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();
 }
