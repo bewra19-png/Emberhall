@@ -77,6 +77,12 @@ function cardNode(c, { small = false, inPlay = false } = {}) {
   }
   node.onmouseenter = () => preview(src, inPlay || !src ? cardText(c) : "");
   node.onmouseleave = hidePreview;
+  node.oncontextmenu = (e) => {
+    e.preventDefault();
+    hidePreview();
+    modal(c.identity.name, [], [el("div", { className: "large" }, src ? picture(src, c.identity.name) : null, el("div", { textContent: cardText(c) }))]);
+  };
+  if (inPlay && game.fresh.has(c.id)) node.classList.add("fresh");
   decorate(node, c, inPlay);
   return node;
 }
@@ -147,13 +153,14 @@ function respond(output) {
 function chooseFor(c, actions) {
   const run = (a) => respond({ type: "act", actionId: a.id });
   if (actions.length === 1) return run(actions[0]);
-  modal(c.identity.name, actions.map((a) => [actionLabel(a), () => run(a)]));
+  modal(c.identity.name, actions.map((a) => [actionLabel(a).replaceAll("CARDNAME", c.identity.name), () => run(a)]));
 }
 function actionLabel(a) {
   if (a.type === "cast") return a.label || "Play";
   if (a.type === "undoMana") return "Untap";
   if (a.producedMana?.length) return "Add " + a.producedMana.map((m) => COLORS[m.color] ?? m.color ?? "mana").join(" or ");
-  return (a.cost ? a.cost + ": " : "") + (a.description || "Use ability");
+  const text = a.description || "Use ability";
+  return a.cost && !text.includes(":") ? a.cost + ": " + text : text; // Forge's description often states the cost already
 }
 
 function toggleTarget(ref) {
@@ -410,6 +417,15 @@ function questionBar() {
 }
 
 /* ---------- the board ---------- */
+/* Cards that are the same in every way that matters share one stack. Creature tokens are spread out
+   whenever they might have to be picked one by one. */
+function stackKey(c, input) {
+  const basic = c.types.includes("Land") && !c.types.includes("Creature");
+  const token = c.identity.isToken && !["chooseAttackers", "chooseBlockers", "chooseBoardTargets"].includes(input?.type);
+  if ((!basic && !token) || c.attachmentIds.length || c.isAttacking || game.view.combatAssignments.some((a) => a.blockerId === c.id)) return c.id;
+  return JSON.stringify([c.identity.name, c.tapped, c.summoningSick && c.types.includes("Creature"), c.power, c.toughness, c.damage, c.counters, c.keywords, game.fresh.has(c.id),
+    (input?.actions ?? []).some((a) => a.cardId === c.id), input?.type === "chooseBoardTargets" && input.candidates.some((t) => t.id === c.id)]);
+}
 function playerArea(p) {
   const input = game.prompt?.input, mine = p.id === game.meId;
   const info = el("div", { className: "row" }, el("strong", { textContent: mine ? "You" : p.name }), el("span", { className: "life", textContent: String(p.life) }));
@@ -433,9 +449,18 @@ function playerArea(p) {
 
   const here = battlefield().filter((c) => c.controllerId === p.id), ids = new Set(battlefield().map((c) => c.id));
   const lands = el("div", { className: "zone" }), others = el("div", { className: "zone" });
+  const groups = new Map();
   for (const c of here.filter((c) => !(c.attachedTo && ids.has(c.attachedTo)))) {
+    const key = stackKey(c, input);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  for (const group of groups.values()) {
+    const c = group[0];
     const row = c.types.includes("Land") && !c.types.includes("Creature") ? lands : others;
-    row.append(cardNode(c, { inPlay: true }));
+    const node = cardNode(c, { inPlay: true });
+    if (group.length > 1) node.append(el("span", { className: "count", textContent: "×" + group.length }));
+    row.append(node);
     for (const a of battlefield().filter((x) => x.attachedTo === c.id)) row.append(cardNode(a, { inPlay: true, small: true }));
   }
 
@@ -445,13 +470,15 @@ function playerArea(p) {
     node.append(el("span", { className: "marks" }, el("span", { textContent: "★" })));
     return node;
   });
-  const handZone = mine ? el("div", { className: "zone" }, ...commandCards, ...seen(hand.cards).map((c) => cardNode(c))) : null;
+  const handZone = mine ? el("div", { className: "zone hand" }, ...commandCards, ...seen(hand.cards).map((c) => cardNode(c))) : null;
   if (!mine) others.prepend(...commandCards);
   const rows = (mine ? [others, lands] : [lands, others]).filter((row) => row.childElementCount);
 
-  const area = el("div", {}, ...(mine ? [...rows, info, handZone] : [info, ...rows]));
+  const area = el("div", {}, ...(mine ? [el("div", { className: "field" }, ...rows), info, handZone] : [info, ...rows]));
   const panel = mine ? $("#mePanel") : el("div", { className: "panel" });
+  const scrolled = mine ? panel.querySelector(".hand")?.scrollLeft : 0;
   panel.replaceChildren(area);
+  if (scrolled) handZone.scrollLeft = scrolled;
   panel.className = "panel" + (game.view.activePlayerId === p.id ? " active" : "");
   panel.onclick = null;
   if (input?.type === "chooseBoardTargets") {
@@ -485,11 +512,23 @@ function stackBox() {
   })));
 }
 
+/* the last thing an opponent cast, kept up so it is not missed */
+function spotlight() {
+  const box = $("#spot"), s = game.spot;
+  if (!s) return box.replaceChildren(el("span", { className: "dim", textContent: "What your opponents cast shows up here. Cards with a blue edge are new since your last turn." }));
+  const src = game.images.get(s.name.split(" // ")[0].toLowerCase())?.img;
+  const aims = s.targets.map((t) => (t.kind === "player" ? nameOf(t.id) : cardName(t.id))).join(", ");
+  box.replaceChildren(el("b", { textContent: `${nameOf(s.by)}: ${s.name}` }), ...(src ? [picture(src, s.name)] : []), el("div", { textContent: s.text }), ...(aims ? [el("div", { className: "warn", textContent: "Target: " + aims })] : []));
+}
+
 function renderAll() {
   if (!game?.view) return;
   questionBar();
   stackBox();
-  $("#opps").replaceChildren(...players().filter((p) => p.id !== game.meId).map(playerArea));
+  spotlight();
+  const others = players().filter((p) => p.id !== game.meId);
+  $("#opps").classList.toggle("many", others.length > 1);
+  $("#opps").replaceChildren(...others.map(playerArea));
   const me = player(game.meId);
   if (me) playerArea(me);
 }
@@ -545,11 +584,20 @@ function onPrompt(prompt) {
 /* what happened since the last look: new turns, spells and lands */
 function narrate(old, view) {
   if (!old) return;
-  if (view.turn !== old.turn) log(`Turn ${view.turn}: ${view.activePlayerId === game.meId ? "you" : nameOf(view.activePlayerId)}`);
+  if (view.turn !== old.turn) {
+    log(`Turn ${view.turn}: ${view.activePlayerId === game.meId ? "you" : nameOf(view.activePlayerId)}`);
+    /* "new" marks last from the end of your turn until your next turn ends */
+    if (old.activePlayerId === game.meId) game.fresh.clear();
+  }
   const known = new Set(old.stack.map((s) => s.id));
+  for (const s of view.stack) if (!known.has(s.id) && s.controllerId !== game.meId) game.spot = { by: s.controllerId, name: s.identity.name, text: s.text, targets: s.targets };
   for (const s of view.stack) if (!known.has(s.id)) log(`${nameOf(s.controllerId)}: ${s.identity.name}${s.targets.length ? " → " + s.targets.map((t) => (t.kind === "player" ? nameOf(t.id) : cardName(t.id))).join(", ") : ""}`);
   const was = new Set(old.zones.filter((z) => z.zone === "battlefield").flatMap((z) => z.cards.map((c) => c.id)));
-  for (const c of battlefield()) if (!was.has(c.id) && c.types.includes("Land")) log(`${nameOf(c.controllerId)} played ${c.identity.name}`);
+  for (const c of battlefield()) {
+    if (was.has(c.id)) continue;
+    if (c.controllerId !== game.meId) game.fresh.add(c.id);
+    if (c.types.includes("Land")) log(`${nameOf(c.controllerId)} played ${c.identity.name}`);
+  }
 }
 
 function onState(state) {
@@ -597,6 +645,7 @@ function quit() {
   closeModal();
   hidePreview();
   $("#table").style.display = "none";
+  document.body.classList.remove("playing");
   $("#setup").style.display = "";
   $("#log").replaceChildren();
 }
@@ -632,13 +681,14 @@ async function start() {
     if (missing.length) for (const [k, c] of await fetchCards(missing, say).catch(() => new Map())) images.set(k, c);
 
     say("Loading the game engine. The first time can take half a minute...");
-    const current = (game = { images, view: null, prompt: null });
+    const current = (game = { images, view: null, prompt: null, fresh: new Set() });
     const guard = (fn) => (x) => { if (game === current) fn(x); };
     current.engine = await createForgeEngine({ onState: guard(onState), onPrompt: guard(onPrompt), onError: guard(onError) });
     $("#setup").style.display = "none";
     $("#table").style.display = "";
+    document.body.classList.add("playing");
     $("#promptTitle").textContent = "Shuffling up...";
-    for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#log"]) $(id).replaceChildren();
+    for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#spot", "#log"]) $(id).replaceChildren();
     log("Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".");
     await current.engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
     say("");
