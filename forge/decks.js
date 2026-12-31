@@ -180,6 +180,9 @@ export function render() {
   const opts = decks.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join("");
   $("#deckSel").innerHTML = opts || "<option>No decks yet</option>";
   $("#deckSel").value = cur;
+  const friend = $("#friendDeck").value;
+  $("#friendDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
+  $("#friendDeck").value = friend && decks[friend] ? friend : cur;
   const mine = $("#myDeck").value, theirs = $("#aiDeck").value;
   $("#myDeck").innerHTML = opts || '<option value="">Make a deck first</option>';
   $("#myDeck").value = mine && decks[mine] ? mine : cur;

@@ -1,6 +1,7 @@
 import "@fontsource/cinzel/latin-600.css";
 import "@fontsource/cinzel/latin-800.css";
 import { $ } from "./util.js";
+import { initFriends } from "./friends.js";
 import { initTheme } from "./theme.js";
 import { initDecks } from "./decks.js";
 import { initTable } from "./table.js";
@@ -14,3 +15,4 @@ document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => {
 initDecks();
 initTable();
 initTheme();
+initFriends();

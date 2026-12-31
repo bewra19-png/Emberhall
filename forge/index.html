@@ -38,7 +38,8 @@
 </section>
 
 <section id="v-play" class="view">
-  <div class="panel" id="setup">
+  <div id="setup">
+  <div class="panel">
     <h2>Sit down at the table</h2>
     <div class="row">
       <label>Your deck <select id="myDeck"></select></label>
@@ -48,6 +49,19 @@
     </div>
     <p id="startMsg" class="warn" role="status"></p>
     <p class="dim">Rules and AI are run by the Forge engine, in your browser. The first game takes longer to load.</p>
+  </div>
+  <div class="panel" id="friends">
+    <h2>Play with friends</h2>
+    <div class="row">
+      <label>Your name <input id="myName" maxlength="20" autocomplete="off"></label>
+      <label>Your deck <select id="friendDeck"></select></label>
+      <button class="go" id="hostBtn">Host a game</button>
+      <button class="go" id="joinBtn" hidden>Join game</button>
+    </div>
+    <div id="lobby"></div>
+    <p id="friendMsg" class="warn" role="status"></p>
+    <p class="dim">2 to 4 people, without AI players. The game runs in the host's browser, so the host keeps the page open. Players connect to each other directly, which shares their internet address with one another.</p>
+  </div>
   </div>
   <div id="table" style="display:none">
     <div id="board">

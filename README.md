@@ -1,6 +1,8 @@
 # Emberhall
 
-A Commander deck builder with a table for playing against AI opponents, in the browser.
+A Commander deck builder with a table for playing against AI opponents, or with friends, in the browser.
+
+Friends' games connect browser to browser through [PeerJS](https://peerjs.com). The host's browser runs the game.
 
 The rules and the AI come from [Forge](https://github.com/Card-Forge/forge) (GPL-3.0), compiled to
 WebAssembly by [`@manabrew/forge-wasm`](https://www.npmjs.com/package/@manabrew/forge-wasm) (AGPL-3.0-or-later).
