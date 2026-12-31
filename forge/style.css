@@ -111,3 +111,7 @@ body.playing #embers{z-index:0;opacity:.55}body.playing header,body.playing main
 .meter{height:6px;background:#0006;border-radius:3px;margin-top:3px}.meter div{height:100%;border-radius:3px}
 .pip{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
 .W{background:#f3e7bd}.U{background:#4a93e0}.B{background:#8a7590}.R{background:#e8503a}.G{background:#4fae62}.C{background:#b8b1ab}
+/* effects */
+.card.ghost{position:fixed;margin:0;z-index:8;pointer-events:none}
+.float{position:fixed;z-index:10;pointer-events:none;font:800 34px Cinzel,Georgia,serif;text-shadow:0 0 6px #000,0 2px 3px #000}
+.float.loss{color:#ff5a3c}.float.gain{color:#8ee68a}
