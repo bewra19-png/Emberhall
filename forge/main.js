@@ -14,6 +14,6 @@ initDecks();
 initBackup();
 initTable();
 initTheme();
+initHome();
 initFriends();
 initPractice();
-initHome();
