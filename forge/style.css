@@ -159,3 +159,4 @@ body.playing #embers{z-index:0;opacity:.55}body.playing header,body.playing main
 .arts{display:flex;justify-content:center;gap:4px;margin-bottom:4px}.arts .art{flex:1;max-width:100%;min-width:0;margin:0;border:0;font-size:13px}
 .arts.two{align-items:center}
 @media(max-width:600px){.arts:not(.two){padding:0 12%}}
+.precon .row{flex-wrap:nowrap;gap:5px}.precon .row button{padding:5px 8px;font-size:13px}
