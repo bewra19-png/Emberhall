@@ -140,7 +140,7 @@ body.playing #embers{z-index:0;opacity:.55}body.playing header,body.playing main
 @media(max-width:800px){header nav button{padding:5px 9px}}
 .tile .row{gap:5px;flex-wrap:nowrap}.tile .row button{padding:5px 9px}#record>button{margin-top:10px}
 /* precons */
-#preList{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+#preList{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
 .precon{display:flex;flex-direction:column;gap:3px;margin:0}.precon .row{margin-top:auto;padding-top:6px}
 .listing{columns:2 220px;text-align:left;font-size:13px;width:100%}
 /* commander, deck, graveyard and exile */
@@ -156,3 +156,6 @@ body.playing #embers{z-index:0;opacity:.55}body.playing header,body.playing main
 .back img{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}
 @media(max-width:800px){.players .rail,#mePanel .rail{--cw:44px;grid-template-columns:repeat(4,auto);justify-content:start}}
 @media(max-width:480px){header nav{display:flex;gap:4px;width:100%}header nav button{flex:1 1 auto;padding:5px 4px;font-size:13px}}
+.arts{display:flex;justify-content:center;gap:4px;margin-bottom:4px}.arts .art{flex:1;max-width:100%;min-width:0;margin:0;border:0;font-size:13px}
+.arts.two{align-items:center}
+@media(max-width:600px){.arts:not(.two){padding:0 12%}}
