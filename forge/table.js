@@ -3,6 +3,8 @@ import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
 import { newBackground } from "./theme.js";
+import * as fx from "./fx.js";
+import { play, soundOn, setSound } from "./sounds.js";
 import { decks, generate, toEngineDeck, upgradeDeck, fetchCards } from "./decks.js";
 
 let game = null; // {engine, view, prompt, ui, images, meId, ...}
@@ -480,6 +482,7 @@ function playerArea(p) {
   const panel = mine ? $("#mePanel") : el("div", { className: "panel" });
   const scrolled = mine ? panel.querySelector(".hand")?.scrollLeft : 0;
   panel.replaceChildren(area);
+  panel.dataset.player = p.id;
   if (scrolled) handZone.scrollLeft = scrolled;
   panel.className = "panel" + (game.view.activePlayerId === p.id ? " active" : "");
   panel.onclick = null;
@@ -525,6 +528,7 @@ function spotlight() {
 
 function renderAll() {
   if (!game?.view) return;
+  const was = fx.before();
   questionBar();
   stackBox();
   spotlight();
@@ -533,6 +537,7 @@ function renderAll() {
   $("#opps").replaceChildren(...others.map(playerArea));
   const me = player(game.meId);
   if (me) playerArea(me);
+  fx.after(was);
 }
 
 /* ---------- engine events ---------- */
@@ -607,6 +612,7 @@ function onState(state) {
   game.view = state.gameView;
   game.meId ??= players().find((p) => p.isHuman)?.id;
   narrate(old, game.view);
+  fx.changed(old, game.view, game.meId);
   for (const p of players()) {
     const was = before.get(p.id);
     if (was !== undefined && was !== p.life) log(`${nameOf(p.id)}: ${was} → ${p.life} life`);
@@ -623,6 +629,8 @@ function finish() {
   game.over = winner === game.meId ? "You win!" : me && me.status !== "playing" ? "You lost." : winner ? `${nameOf(winner)} wins.`
     : game.view?.turn ? "The game is over." : "Forge could not start this game. A card in one of the decks is probably the cause, so please send Claude both deck lists.";
   game.prompt = null;
+  if (winner === game.meId) play("win", 500);
+  else if (game.view?.turn) play("lose", 500);
   log(game.over);
   renderAll();
 }
@@ -688,6 +696,7 @@ function quit() {
   clearTimeout(game?.timer);
   game?.engine?.dispose();
   game = null;
+  fx.reset();
   closeModal();
   hidePreview();
   $("#table").style.display = "none";
@@ -734,4 +743,6 @@ export function initTable() {
   $("#startBtn").onclick = start;
   $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();
+  $("#sound").checked = soundOn();
+  $("#sound").onchange = (e) => { setSound(e.target.checked); if (e.target.checked) play("turn", 100); };
 }
