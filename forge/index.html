@@ -6,6 +6,11 @@
 <title>Emberhall: Commander deck builder and VS AI table</title>
 <link rel="icon" href="/flame.svg" type="image/svg+xml">
 <meta name="theme-color" content="#120806">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -80,6 +85,7 @@
     <p id="startMsg" class="warn" role="status"></p>
     <p class="dim">Rules and AI are run by the Forge engine, in your browser. The first game takes longer to load.</p>
   </div>
+  <div class="panel"><h3>Table background</h3><div id="matBox"></div></div>
   <div class="panel" id="friends">
     <h2>Play with friends</h2>
     <div class="row">
@@ -114,6 +120,7 @@
         <label class="check"><input type="checkbox" id="autoPay" checked> Tap lands for me</label>
         <label class="check"><input type="checkbox" id="sound"> Sound</label>
         <label class="check"><input type="checkbox" id="fullControl"> Stop at every step</label>
+        <button id="matBtn">Background</button>
         <button id="quitBtn">Leave game</button>
       </div>
     </aside>

@@ -1,6 +1,6 @@
 /* Every official Commander precon. The lists are loaded only when the page is up; the cards themselves are
    looked up on Scryfall when a deck is first used. */
-import { $, el, button, shuffle, modal } from "./util.js";
+import { $, el, button, shuffle, modal, picture } from "./util.js";
 import { decks, show, render, fetchCards, missingNames } from "./decks.js";
 import { go } from "./home.js";
 
@@ -71,7 +71,16 @@ function renderList() {
     const missing = gone(p), say = (t) => ($("#preMsg").textContent = t);
     const playBtn = button("Play", () => { $("#myDeck").value = "pre:" + i; go("play"); }, "go");
     playBtn.disabled = !playable(p);
+    /* the whole card is shown, never cropped, so the artist's name stays on it */
+    const art = el("div", { className: "arts" + (p.commander.length > 1 ? " two" : "") }, ...p.commander.map((name, n) => {
+      const card = el("button", { className: "art", type: "button" }, el("span", { textContent: name }));
+      card.setAttribute("aria-label", `Look at ${name}`);
+      if (p.art[n]) card.append(picture(p.art[n], name));
+      card.onclick = () => modal(name, [], [el("div", { className: "large" }, p.art[n] ? picture(p.art[n], name) : null)]);
+      return card;
+    }));
     return el("div", { className: "panel precon" },
+      art,
       el("strong", { textContent: p.name }),
       el("div", { textContent: p.commander.join(" + ") }),
       el("div", { className: "dim", textContent: `${p.set} · ${p.date.slice(0, 4)}` }),

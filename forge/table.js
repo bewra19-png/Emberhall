@@ -2,7 +2,8 @@
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
-import { newBackground } from "./theme.js";
+import { newBackground, matPicker } from "./theme.js";
+import { tracker } from "./commanders.js";
 import { pickDeck } from "./precons.js";
 import * as fx from "./fx.js";
 import { arrows, banner } from "./arrows.js";
@@ -149,6 +150,7 @@ function respond(output) {
   game.lastPrompt = prompt;
   hidePreview();
   try {
+    if (output.type === "cancel") game.commanders.cancel();
     game.engine.respond(prompt.promptId, { type: prompt.input.type, output });
   } catch (error) {
     game.prompt = prompt;
@@ -435,6 +437,18 @@ function stackKey(c, input) {
 }
 const CARD_BACK = "https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg";
 
+const taxLabel = (p) => {
+  const taxes = game.commanders.of(p.id).map((c) => game.commanders.tax(c.id));
+  return taxes.some(Boolean) ? `Tax +${taxes.join(" / +")}` : "Commander";
+};
+/* 21 combat damage from one commander loses the game, so each one is counted apart */
+const damageChips = (p) => Object.entries(p.commanderDamage).filter(([, n]) => n).map(([id, n]) => {
+  const name = game.commanders.name(id);
+  const chip = el("div", { className: "cmdmg" + (n >= 15 ? " danger" : ""), textContent: `${name.split(",")[0]} ${n}/21` });
+  chip.title = `Commander damage from ${name}: ${n} of 21`;
+  return chip;
+});
+
 /* the places every player has: commander, deck, graveyard and exile */
 function zoneRail(p, mine) {
   const slot = (kind, label, count, ...inside) =>
@@ -464,9 +478,9 @@ function zoneRail(p, mine) {
   };
 
   return el("div", { className: "rail" },
-    slot("commander" + (commanders.length > 1 ? " pair" : ""), "Commander", null, ...commanders),
+    slot("commander" + (commanders.length > 1 ? " pair" : ""), taxLabel(p), null, ...commanders),
     slot("library", "Deck", library, ...(library ? [back] : [])),
-    pile("graveyard", "Grave"), pile("exile", "Exile"));
+    pile("graveyard", "Grave"), pile("exile", "Exile"), ...damageChips(p));
 }
 
 function playerArea(p) {
@@ -477,8 +491,6 @@ function playerArea(p) {
   if (p.counters.poison) bits.push(`poison ${p.counters.poison}`);
   const pool = Object.entries(p.manaPool).filter(([, n]) => n).map(([c, n]) => `${n}${c}`);
   if (pool.length) bits.push("mana " + pool.join(" "));
-  const hits = Object.values(p.commanderDamage).reduce((a, b) => Math.max(a, b), 0);
-  if (hits) bits.push(`commander damage ${hits}`);
   if (p.status !== "playing") bits.push("out of the game");
   info.append(el("span", { className: "dim", textContent: bits.join(" · ") }));
   const here = battlefield().filter((c) => c.controllerId === p.id), ids = new Set(battlefield().map((c) => c.id));
@@ -657,6 +669,7 @@ function onState(state) {
   const old = game.view, before = new Map(players().map((p) => [p.id, p.life]));
   game.view = state.gameView;
   game.meId ??= players().find((p) => p.isHuman)?.id;
+  game.commanders.see(game.view);
   narrate(old, game.view);
   fx.changed(old, game.view, game.meId);
   for (const p of players()) {
@@ -682,6 +695,21 @@ function finish() {
   else if (game.view?.turn) play("lose", 500);
   log(game.over);
   renderAll();
+  if (game.view?.turn) results(winner);
+}
+
+function results(winner) {
+  const turns = game.view.turn, list = players();
+  const rows = list.map((p) => el("tr", { className: p.id === winner ? "winner" : "" },
+    el("td", { textContent: (p.id === game.meId ? "You" : p.name) + (p.id === winner ? " (winner)" : "") }),
+    el("td", { textContent: game.commanders.of(p.id).map((c) => c.name).join(" + ") }),
+    el("td", { textContent: String(p.life) }),
+    el("td", { textContent: Object.entries(p.commanderDamage).filter(([, n]) => n).map(([id, n]) => `${n} from ${game.commanders.name(id).split(",")[0]}`).join(", ") || "none" })));
+  const head = el("tr", {}, ...["Player", "Commander", "Life", "Commander damage taken"].map((t) => el("th", { textContent: t })));
+  const actions = [];
+  /* a game with friends is restarted from its lobby instead */
+  if (!game.engine?.leaveWarning && lastGame) actions.push(["Rematch", () => { const again = lastGame; quit(); start(again); }], ["New opponent", quit]);
+  modal(game.over, actions, [el("div", { className: "results" }, el("p", { textContent: `The game lasted ${turns} turn${turns === 1 ? "" : "s"}.` }), el("table", { className: "mana" }, head, ...rows))]);
 }
 
 function onError(error) {
@@ -706,7 +734,7 @@ export async function openTable(cards, intro, progress = () => {}, meta = {}) {
     images.set(front.toLowerCase(), c);
     if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
   }
-  const current = (game = { images, meta, view: null, prompt: null, fresh: new Set(), early: [] });
+  const current = (game = { images, meta, commanders: tracker(), view: null, prompt: null, fresh: new Set(), early: [] });
   $("#setup").style.display = "none";
   $("#table").style.display = "";
   newBackground();
@@ -758,17 +786,20 @@ function quit() {
 
 export const deckMeta = (d, friends = false) => ({ deck: d.name, cmd: d.cards.filter((e) => e.cmd).map((e) => e.card.name).join(" + "), friends });
 
-async function start() {
+let lastGame = null;
+
+/* "again" holds the decks of the game just played */
+async function start(again) {
   const btn = $("#startBtn"), msg = $("#startMsg"), say = (t) => (msg.textContent = t);
-  if (!$("#myDeck").value) return say("Make or import a deck first.");
+  if (!again && !$("#myDeck").value) return say("Make or import a deck first.");
   if (!crossOriginIsolated) return say("The game engine cannot start on this address: the server is missing two security headers.");
   btn.disabled = true;
   try {
-    const mine = await pickDeck($("#myDeck").value, say);
+    const mine = again?.mine ?? (await pickDeck($("#myDeck").value, say));
     if (!mine?.cards.length) throw new Error("make or import a deck first");
     await upgradeDeck(mine, say);
     if (!mine.cards.some((e) => e.cmd)) throw new Error("choose a commander for your deck first");
-    const opponents = [], count = Number($("#opponents").value), pick = $("#aiDeck").value;
+    const opponents = again ? [...again.opponents] : [], count = again ? 0 : Number($("#opponents").value), pick = $("#aiDeck").value;
     for (let i = 0; i < count; i++) {
       let d = pick === "gen" ? null : await pickDeck(pick, say, [mine, ...opponents].map((x) => x.name));
       if (pick === "gen") {
@@ -779,6 +810,7 @@ async function start() {
       await upgradeDeck(d, say);
       opponents.push(d);
     }
+    lastGame = { mine, opponents };
     const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
     const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, deckMeta(mine));
     say("Loading the game engine. The first time can take half a minute...");
@@ -794,7 +826,8 @@ async function start() {
 }
 
 export function initTable() {
-  $("#startBtn").onclick = start;
+  $("#startBtn").onclick = () => start();
+  $("#matBtn").onclick = () => modal("Table background", [], [matPicker()]);
   $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();
   $("#sound").checked = soundOn();
