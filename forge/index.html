@@ -47,20 +47,27 @@
     <p class="dim">Rules and AI are run by the Forge engine, in your browser. The first game takes longer to load.</p>
   </div>
   <div id="table" style="display:none">
-    <div class="players" id="opps"></div>
-    <div class="panel" id="promptBar">
-      <h3 id="promptTitle"></h3><div id="promptText" class="dim"></div>
-      <div class="grid" id="promptCards"></div>
-      <div class="row" id="promptButtons" style="margin-top:6px"></div>
-      <div class="row" style="margin-top:6px">
+    <div id="board">
+      <div class="players" id="opps"></div>
+      <div class="panel" id="promptBar">
+        <div class="ask">
+          <div class="words"><h3 id="promptTitle"></h3><div id="promptText" class="dim"></div></div>
+          <div class="row" id="promptButtons"></div>
+        </div>
+        <div class="grid" id="promptCards"></div>
+      </div>
+      <div class="panel" id="mePanel"></div>
+    </div>
+    <aside id="side">
+      <div class="panel" id="stackBox" style="display:none"></div>
+      <div class="panel" id="spot"></div>
+      <div class="panel" id="logPanel"><div id="log"></div></div>
+      <div class="options">
         <label class="check"><input type="checkbox" id="autoPay" checked> Tap lands for me</label>
         <label class="check"><input type="checkbox" id="fullControl"> Stop at every step</label>
-        <span style="margin-right:auto"></span><button id="quitBtn">Leave game</button>
+        <button id="quitBtn">Leave game</button>
       </div>
-    </div>
-    <div class="panel" id="stackBox" style="display:none;border-color:var(--ember)"></div>
-    <div class="panel" id="mePanel"></div>
-    <div class="panel"><div id="log"></div></div>
+    </aside>
   </div>
 </section>
 </main>

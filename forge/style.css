@@ -26,18 +26,52 @@ main{padding:14px 18px}.view{display:none}.view.on{display:block}
 .bar span{position:absolute;bottom:-20px;left:0;right:0;text-align:center;font-size:12px}
 #modal{position:fixed;inset:0;background:#000b;display:none;z-index:9;align-items:center;justify-content:center;padding:14px}#modal.on{display:flex}
 #modal .panel{max-width:760px;max-height:90vh;overflow:auto;width:100%}
-#preview{position:fixed;right:12px;bottom:12px;width:260px;display:none;z-index:8;pointer-events:none;border-radius:12px}
 footer{padding:20px 18px;color:var(--dim);font-size:12px}
-.players{display:flex;gap:10px;flex-wrap:wrap}.players>.panel{flex:1 1 320px;min-width:0}
 .panel.active{border-color:var(--gold)}.panel.target,.stackitem.target{outline:3px dashed var(--ember);cursor:pointer}.panel.chosen,.stackitem.chosen{outline:3px solid var(--ember)}
-.card{width:80px;text-align:left;line-height:1.25}.card .tag{position:absolute;left:0;right:0;top:4px;background:#000e;color:var(--gold);text-align:center;z-index:2;font-size:11px}
+.card{width:var(--cw,80px);text-align:left;line-height:1.25}.card .tag{position:absolute;left:0;right:0;top:4px;background:#000e;color:var(--gold);text-align:center;z-index:2;font-size:11px}
 .card .badge{top:auto;bottom:4px}.card .marks{position:absolute;left:3px;bottom:4px;z-index:1;display:flex;flex-direction:column;gap:2px}.card .marks span{background:#000d;color:#fff;border-radius:4px;padding:0 4px}
-.card.attached{width:62px;margin-left:-14px}.card.sick img{filter:saturate(.55)}
-#promptBar{position:sticky;top:0;z-index:5;border-color:var(--ember)}#promptBar h3{margin:0}
+.card.attached{width:calc(var(--cw,80px)*.78);margin-left:calc(var(--cw,80px)*-.2)}.card.sick img{filter:saturate(.55)}
 .stackitem{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px;max-width:420px;font-size:13px}
-#preview{display:none;position:fixed;right:12px;bottom:12px;width:250px;z-index:10;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;font-size:12px;white-space:pre-line}#preview img{width:100%;border-radius:10px;display:block}
 .pick{display:flex;flex-direction:column;gap:4px;align-items:center;font-size:12px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;background:#5a2418;border:1px solid var(--ember);border-radius:8px;padding:8px 14px;display:none;z-index:11;max-width:92vw}
 input[type=number]{width:80px}label.check{font-size:13px;color:var(--dim)}
-#promptBar{max-height:75vh;overflow:auto}
-.card{width:72px}.zone{min-height:0;padding:6px}.players .card{width:62px}.players .card.attached,.card.attached{width:52px}#log{max-height:140px}main{padding:10px 14px}.panel{padding:10px;margin-bottom:8px}
+
+/* ---------- the table: one screen on a computer ---------- */
+body.playing footer{padding:8px 14px}body.playing header{padding:6px 14px}body.playing .logo{font-size:19px}body.playing main{padding:8px}
+#table{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:8px;height:calc(100dvh - 68px);min-height:520px}
+#table .panel{margin:0;padding:6px 8px}#table .zone{margin:3px 0;padding:4px;gap:6px}#table button{padding:4px 10px}
+#board{display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0}
+.players{display:flex;gap:6px;flex:3.8 1 0;min-height:0}.players>.panel{flex:1 1 0;min-width:0;overflow:auto;--cw:clamp(44px,7.4vh,82px)}
+#mePanel{flex:6.2 1 0;min-height:0;display:flex;flex-direction:column;--cw:clamp(48px,7.8vh,96px)}
+#mePanel>div{display:flex;flex-direction:column;flex:1;min-height:0}#mePanel .field{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+#mePanel .field>:first-child{margin-top:auto!important}
+#mePanel .field .zone{flex:none}
+#mePanel .hand{flex:none;flex-wrap:nowrap;overflow-x:auto;margin-bottom:0;--cw:clamp(58px,11vh,124px)}
+.card{width:var(--cw,80px);min-height:0;font-size:clamp(9px,calc(var(--cw,80px)*.13),13px)}
+.card.tapped{margin:0 calc(var(--cw,80px)*.2)}.card.fresh{outline:2px solid #7fd4ff;outline-offset:1px}
+.card .count{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;background:#000d;color:#fff;border-radius:12px;padding:1px 8px;font-weight:700;font-size:13px}
+.card.tapped .count{transform:translate(-50%,-50%) rotate(-90deg)}
+.life{font-size:21px}
+#promptBar{flex:none;border-color:var(--ember)}#promptBar h3{margin:0;font-size:16px}
+.ask{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.ask .words{flex:1 1 220px;min-width:0}
+#promptCards{max-height:34vh;overflow:auto;--cw:clamp(60px,11vh,110px)}#promptCards:not(:empty){margin-top:6px}
+#side{display:flex;flex-direction:column;gap:6px;min-height:0}
+#stackBox{border-color:var(--ember);max-height:45%;overflow:auto}#stackBox .grid{flex-direction:column}
+.stackitem{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:6px;font-size:12px;--cw:56px}
+#spot{font-size:12px;white-space:pre-line;overflow:auto;flex:0 1 auto;max-height:55%}
+#spot img{display:block;width:100%;max-width:190px;margin:4px auto;border-radius:9px}
+#logPanel{flex:1 1 90px;min-height:60px;overflow:auto}#log{max-height:none;overflow:visible}
+.options{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+#preview{display:none;position:fixed;right:8px;top:64px;width:270px;z-index:10;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;font-size:12px;white-space:pre-line}
+#preview img{width:100%;border-radius:10px;display:block}
+@media(max-width:800px){
+  #table{display:flex;flex-direction:column;height:auto;min-height:0}
+  .players{flex:none;flex-direction:column}.players>.panel{flex:none;--cw:50px}
+  #mePanel{flex:none;--cw:56px}#mePanel .hand{--cw:76px}
+  #promptBar{position:sticky;top:0;z-index:5}
+  #stackBox,#spot{max-height:none}#logPanel{flex:none;max-height:160px}
+}
+.large{display:flex;gap:12px;flex-wrap:wrap;white-space:pre-line;font-size:14px}.large img{width:min(280px,100%);border-radius:12px}.large div{flex:1 1 200px}
+.card .count{left:auto;right:2px;top:2px;transform:none;padding:0 6px;font-size:12px}.card.tapped .count{transform:rotate(-90deg)}
+@media(min-width:801px){.players.many{flex:3.4 1 0}.players.many>.panel{--cw:clamp(38px,6.2vh,66px)}.players.many .row{gap:4px}.players.many button{font-size:12px;padding:1px 7px!important}.players.many .dim{font-size:11px}.players.many .zone{margin:2px 0;padding:3px;gap:4px}}
+.card .tag{font-size:10px;line-height:1.2;max-height:2.4em;overflow:hidden}
