@@ -2,6 +2,7 @@
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
+import { newBackground } from "./theme.js";
 import { decks, generate, toEngineDeck, upgradeDeck, fetchCards } from "./decks.js";
 
 let game = null; // {engine, view, prompt, ui, images, meId, ...}
@@ -686,6 +687,7 @@ async function start() {
     current.engine = await createForgeEngine({ onState: guard(onState), onPrompt: guard(onPrompt), onError: guard(onError) });
     $("#setup").style.display = "none";
     $("#table").style.display = "";
+    newBackground();
     document.body.classList.add("playing");
     $("#promptTitle").textContent = "Shuffling up...";
     for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#spot", "#log"]) $(id).replaceChildren();
