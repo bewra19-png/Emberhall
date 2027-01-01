@@ -1,6 +1,7 @@
 /* The game table. Forge holds every rule; this file only shows its state and sends back the player's answers. */
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { extraAssets } from "./extra.js";
+import { standIns, initStandIns } from "./standins.js";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
 import { newBackground, matPicker } from "./theme.js";
@@ -848,13 +849,21 @@ async function start(again) {
       opponents.push(d);
     }
     lastGame = { mine, opponents };
+    /* the decks as the AI will play them */
+    const swaps = [], seats = $("#aiSwap").checked ? [] : opponents;
+    if ($("#aiSwap").checked) for (const d of opponents) {
+      const r = await standIns(d, say);
+      seats.push(r.deck);
+      if (r.swaps.length) swaps.push(`${d.name}: the AI cannot use ${r.swaps.length} card(s), so it plays ${r.swaps.map(([a, b]) => `${b} for ${a}`).join(", ")}.`);
+    }
     const gauntlet = again?.gauntlet;
-    const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
+    const cards = [mine, ...seats].flatMap((d) => d.cards.map((e) => e.card));
     const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, { ...deckMeta(mine), gauntlet });
+    swaps.forEach((line) => log(line));
     say("Loading the game engine. The first time can take half a minute...");
     const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
-    const decks = [mine, ...opponents].map(toEngineDeck);
+    const decks = [mine, ...seats].map(toEngineDeck);
     await engine.startGame({ deck: decks[0], opponentDecks: decks.slice(1), forgeAssets: await extraAssets(decks), startingLife: 40 });
     say("");
   } catch (error) {
@@ -866,6 +875,7 @@ async function start(again) {
 
 export function initTable() {
   $("#startBtn").onclick = () => start();
+  initStandIns();
   $("#matBtn").onclick = () => modal("Table background", [], [matPicker()]);
   $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();
