@@ -43,7 +43,7 @@ export function arrows(list) {
   draw();
   /* cards may still be sliding into place */
   clearTimeout(settle);
-  settle = setTimeout(draw, 420);
+  settle = setTimeout(draw, 490);
 }
 
 export function banner(text, mine) {
@@ -51,5 +51,5 @@ export function banner(text, mine) {
   const node = Object.assign(document.createElement("div"), { className: "banner" + (mine ? " mine" : ""), textContent: text });
   node.setAttribute("role", "status");
   document.body.append(node);
-  setTimeout(() => node.remove(), 1600);
+  setTimeout(() => node.remove(), 1850);
 }

@@ -133,7 +133,7 @@ body.playing #embers{z-index:0;opacity:.55}body.playing header,body.playing main
 #arrows .line.attack{stroke:#ff4a1f}#arrows .head.attack{fill:#ff4a1f}
 #arrows .line.block{stroke:#6ec8ff}#arrows .head.block{fill:#6ec8ff}
 #arrows .line.aim{stroke:#ffc25a;stroke-dasharray:9 8}#arrows .head.aim{fill:#ffc25a}
-.banner{position:fixed;left:0;right:0;top:40%;z-index:8;pointer-events:none;text-align:center;font:800 clamp(30px,6vw,60px) Cinzel,Georgia,serif;color:var(--ink);padding:14px;background:linear-gradient(90deg,transparent,#000d 30% 70%,transparent);text-shadow:0 0 14px #ff5a1f;animation:banner 1.6s ease forwards}
+.banner{position:fixed;left:0;right:0;top:40%;z-index:8;pointer-events:none;text-align:center;font:800 clamp(30px,6vw,60px) Cinzel,Georgia,serif;color:var(--ink);padding:14px;background:linear-gradient(90deg,transparent,#000d 30% 70%,transparent);text-shadow:0 0 14px #ff5a1f;animation:banner 1.85s ease forwards}
 .banner.mine{color:var(--gold)}
 @keyframes banner{0%{opacity:0;transform:scale(1.15)}15%,75%{opacity:1;transform:scale(1)}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.banner{animation:none}}
