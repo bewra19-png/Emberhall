@@ -22,8 +22,8 @@ function deal() {
   play("draw");
   render();
 }
-/* the first mulligan is free in Commander; after that one card goes to the bottom for each */
-const owed = () => Math.max(0, state.mulligans - 1);
+/* London mulligan, as in 1 vs 1: draw seven again, then one card goes to the bottom for each mulligan */
+const owed = () => state.mulligans;
 
 function move(c, to) {
   for (const zone of ["library", "command", "hand", "field", "graveyard", "exile"]) {
