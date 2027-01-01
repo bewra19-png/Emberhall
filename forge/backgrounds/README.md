@@ -8,3 +8,5 @@ cards easy to see. Only add pictures you made or have permission to use.
 
 `coals.jpg` (photo by raulling) and `molten.jpg` (photo by Atlantic Opus) come from
 [Pexels](https://www.pexels.com) and are used under the Pexels licence, not the AGPL.
+
+lava.jpg, tavern.jpg, stone.jpg and leather.jpg were rendered for Emberhall with Blender (tools/render-backgrounds.py).
