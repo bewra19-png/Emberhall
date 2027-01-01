@@ -2,6 +2,7 @@
    seat may see and sends back their answers. PeerJS finds the browsers and they then talk directly. */
 import { Peer } from "peerjs";
 import { createForgeEngine } from "@manabrew/forge-wasm";
+import { extraAssets } from "./extra.js";
 import { $, el, button, modal } from "./util.js";
 import { decks, upgradeDeck, toEngineDeck, cleanDeck, cleanCard } from "./decks.js";
 import { pickDeck } from "./precons.js";
@@ -238,7 +239,8 @@ async function startHosted() {
       dispose: () => { engine.dispose(); closeRoom(); },
       leaveWarning: "Leaving ends the game for everyone.",
     });
-    await engine.startMultiplayerGame({ decks: all.map(toEngineDeck), playerNames: names, enginePlayerIndex: 0, startingLife: 40 });
+    const decks = all.map(toEngineDeck);
+    await engine.startMultiplayerGame({ decks, forgeAssets: await extraAssets(decks), playerNames: names, enginePlayerIndex: 0, startingLife: 40 });
     say("");
   } catch (error) {
     closeRoom();

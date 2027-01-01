@@ -5,6 +5,9 @@ import { play, unlockSound } from "./sounds.js";
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CARDS = "#opps .card[data-id], #mePanel .card[data-id]";
 const EASE = "cubic-bezier(.2,.8,.25,1)";
+/* every movement takes this much longer than the timings written below */
+const SLOW = 1.15;
+const go = (node, frames, options) => node?.animate(frames, { ...options, duration: options.duration * SLOW, delay: (options.delay ?? 0) * SLOW });
 
 /* effects still running, so that a redraw in the middle of one carries it on */
 let running = [];
@@ -14,7 +17,7 @@ function effect(selector, frames, options) {
   apply(fx);
 }
 function apply(fx) {
-  for (const node of document.querySelectorAll(fx.selector)) node.animate(fx.frames, fx.options).currentTime = performance.now() - fx.start;
+  for (const node of document.querySelectorAll(fx.selector)) go(node, fx.frames, fx.options).currentTime = performance.now() - fx.start;
 }
 const card = (id) => `#opps .card[data-id="${CSS.escape(String(id))}"], #mePanel .card[data-id="${CSS.escape(String(id))}"]`;
 
@@ -65,7 +68,7 @@ function ghost(old) {
   node.className = "card ghost" + (old.tapped ? " tapped" : "");
   node.style.cssText = `left:${r.left + r.width / 2 - old.width / 2}px;top:${r.top + r.height / 2 - old.height / 2}px;width:${old.width}px;height:${old.height}px`;
   document.body.append(node);
-  node.animate([{ opacity: 1, scale: 1, filter: "brightness(1)" }, { opacity: 0.9, scale: 1.08, filter: "brightness(2.2) sepia(1) saturate(4)", offset: 0.25 }, { opacity: 0, scale: 0.7, translate: "0 24px", filter: "brightness(.3)" }], { duration: 700, easing: "ease-in" }).onfinish = () => node.remove();
+  go(node, [{ opacity: 1, scale: 1, filter: "brightness(1)" }, { opacity: 0.9, scale: 1.08, filter: "brightness(2.2) sepia(1) saturate(4)", offset: 0.25 }, { opacity: 0, scale: 0.7, translate: "0 24px", filter: "brightness(.3)" }], { duration: 700, easing: "ease-in" }).onfinish = () => node.remove();
 }
 
 const centre = (r) => [r.left + r.width / 2, r.top + r.height / 2];
@@ -78,12 +81,12 @@ function spawn(cls, x, y) {
 function sparks([x, y], amount, delay = 0) {
   for (let i = 0; i < amount; i++) {
     const node = spawn("spark", x, y), angle = Math.random() * Math.PI * 2, far = 25 + Math.random() * 75;
-    node.animate([{ opacity: 1, translate: "0 0", scale: 1 }, { opacity: 0, translate: `${Math.cos(angle) * far}px ${Math.sin(angle) * far + 30}px`, scale: 0.2 }], { duration: 450 + Math.random() * 450, delay, fill: "backwards", easing: "cubic-bezier(.15,.7,.4,1)" }).onfinish = () => node.remove();
+    go(node, [{ opacity: 1, translate: "0 0", scale: 1 }, { opacity: 0, translate: `${Math.cos(angle) * far}px ${Math.sin(angle) * far + 30}px`, scale: 0.2 }], { duration: 450 + Math.random() * 450, delay, fill: "backwards", easing: "cubic-bezier(.15,.7,.4,1)" }).onfinish = () => node.remove();
   }
 }
 function ring([x, y], delay = 0) {
   const node = spawn("ring", x, y);
-  node.animate([{ opacity: 0.9, scale: 0.2 }, { opacity: 0, scale: 1.7 }], { duration: 520, delay, fill: "backwards", easing: "ease-out" }).onfinish = () => node.remove();
+  go(node, [{ opacity: 0.9, scale: 0.2 }, { opacity: 0, scale: 1.7 }], { duration: 520, delay, fill: "backwards", easing: "ease-out" }).onfinish = () => node.remove();
 }
 /* a loose copy of a card, free to travel over the whole table */
 function loose(source, width, height, [x, y]) {
@@ -107,10 +110,10 @@ function fly(node, from, { delay = 0, duration = 520, back = null, land = false 
     const cover = back.cloneNode(true);
     cover.className = "back cover";
     copy.append(cover);
-    cover.animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.55 }, { opacity: 0 }], { duration, delay, fill: "both" });
+    go(cover, [{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.55 }, { opacity: 0 }], { duration, delay, fill: "both" });
   }
   const tilt = dx > 0 ? 7 : -7;
-  copy.animate([
+  go(copy, [
     { translate: `${dx}px ${dy}px`, scale, rotate: "0deg", filter: "drop-shadow(0 2px 3px #000a)" },
     { translate: `${dx * 0.45}px ${dy * 0.45 - 50}px`, scale: Math.max(scale, 1) * 1.28, rotate: tilt + "deg", transform: back ? "perspective(600px) rotateY(90deg)" : "none", filter: "drop-shadow(0 22px 18px #000c)", offset: 0.5 },
     { translate: "0 0", scale: 1, rotate: "0deg", transform: "none", filter: "drop-shadow(0 2px 3px #000a)" },
@@ -128,7 +131,7 @@ function showcase(id) {
   const node = spawn("showcase", ...at), face = img.cloneNode();
   face.loading = "eager";
   node.append(face);
-  node.animate([
+  go(node, [
     { opacity: 0, translate: "-50% -40%", scale: 0.5, transform: "perspective(900px) rotateY(-70deg)" },
     { opacity: 1, translate: "-50% -50%", scale: 1.06, transform: "none", offset: 0.22 },
     { opacity: 1, translate: "-50% -50%", scale: 1, offset: 0.75 },
@@ -143,7 +146,7 @@ function strike(id, player, old, order) {
   if (!life || !source) return;
   const width = here?.offsetWidth || was.width, height = here?.offsetHeight || was.height, at = centre(here ? here.getBoundingClientRect() : was.rect), hit = centre(life.getBoundingClientRect());
   const copy = loose(source, width, height, at), dx = hit[0] - at[0], dy = hit[1] - at[1], delay = order * 110, duration = 620;
-  copy.animate([
+  go(copy, [
     { translate: "0 0", scale: 1 },
     { translate: `${-dx * 0.06}px ${-dy * 0.06}px`, scale: 1.2, offset: 0.25 },
     { translate: `${dx * 0.88}px ${dy * 0.88}px`, scale: 1.1, filter: "brightness(1.7) drop-shadow(0 0 14px #ff5a1f)", offset: 0.5 },
@@ -159,7 +162,7 @@ function float(text, anchor, kind) {
   const node = Object.assign(document.createElement("div"), { className: "float " + kind, textContent: text });
   node.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px`;
   document.body.append(node);
-  node.animate([{ opacity: 0, translate: "-50% -30%", scale: 0.6 }, { opacity: 1, translate: "-50% -80%", scale: 1.25, offset: 0.2 }, { opacity: 0, translate: "-50% -230%", scale: 1 }], { duration: 1300, easing: "ease-out" }).onfinish = () => node.remove();
+  go(node, [{ opacity: 0, translate: "-50% -30%", scale: 0.6 }, { opacity: 1, translate: "-50% -80%", scale: 1.25, offset: 0.2 }, { opacity: 0, translate: "-50% -230%", scale: 1 }], { duration: 1300, easing: "ease-out" }).onfinish = () => node.remove();
 }
 
 /* counts the life total from the old number to the new one */
@@ -167,7 +170,7 @@ let counting = new Map();
 function count() {
   const now = performance.now();
   for (const [id, c] of counting) {
-    const t = Math.min(1, (now - c.start) / 600), node = document.querySelector(`[data-player="${CSS.escape(String(id))}"] .life`);
+    const t = Math.min(1, (now - c.start) / (600 * SLOW)), node = document.querySelector(`[data-player="${CSS.escape(String(id))}"] .life`);
     if (node) node.textContent = String(Math.round(c.from + (c.to - c.from) * t));
     if (t === 1) counting.delete(id);
   }
@@ -178,7 +181,7 @@ function count() {
 export function after(old) {
   const events = news;
   news = [];
-  running = running.filter((fx) => performance.now() - fx.start < fx.options.duration);
+  running = running.filter((fx) => performance.now() - fx.start < fx.options.duration * SLOW);
   for (const e of events) {
     if (e.type === "gone" && old.has(String(e.id)) && !still() && !document.querySelector(card(e.id))) {
       ghost(old.get(String(e.id)));
@@ -191,7 +194,7 @@ export function after(old) {
       if (still()) continue;
       counting.set(e.id, { from: e.from, to: e.to, start: performance.now() });
       if (e.to < e.from) effect(panel, [{ boxShadow: "inset 0 0 70px 14px #ff1a00cc" }, { boxShadow: "inset 0 0 0 0 #ff1a0000" }], { duration: 700 });
-      if (e.from - e.to >= 6) document.querySelector("#board")?.animate([0, -9, 8, -6, 4, -2, 0].map((x) => ({ translate: `${x}px ${-x / 2}px` })), { duration: 420, delay: 260 });
+      if (e.from - e.to >= 6) go(document.querySelector("#board"), [0, -9, 8, -6, 4, -2, 0].map((x) => ({ translate: `${x}px ${-x / 2}px` })), { duration: 420, delay: 260 });
     }
   }
   count();
@@ -218,7 +221,7 @@ export function after(old) {
       continue;
     }
     const [x, y] = centre(node.getBoundingClientRect()), [wx, wy] = centre(was.rect), dx = wx - x, dy = wy - y;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) node.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 340, easing: EASE });
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) go(node, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 340, easing: EASE });
     const tapped = node.classList.contains("tapped");
     if (tapped !== was.tapped) effect(card(id), [{ rotate: tapped ? "-90deg" : "90deg" }, { rotate: "0deg" }], { duration: 260, easing: EASE });
   }

@@ -1,5 +1,7 @@
 /* The game table. Forge holds every rule; this file only shows its state and sends back the player's answers. */
 import { createForgeEngine } from "@manabrew/forge-wasm";
+import { extraAssets } from "./extra.js";
+import { standIns, initStandIns } from "./standins.js";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
 import { newBackground, matPicker } from "./theme.js";
@@ -164,11 +166,17 @@ function respond(output) {
 function chooseFor(c, actions) {
   const run = (a) => respond({ type: "act", actionId: a.id });
   if (actions.length === 1) return run(actions[0]);
-  modal(c.identity.name, actions.map((a) => [actionLabel(a).replaceAll("CARDNAME", c.identity.name), () => run(a)]));
+  /* Forge names both ways of casting a morph or disguise card the same; the face-down one comes second */
+  const hides = /\b(mega)?morph\b|\bdisguise\b/i.test(`${c.text ?? ""} ${(c.keywords ?? []).join(" ")}`);
+  const casts = actions.filter((a) => a.type === "cast");
+  const label = (a) => (hides && casts.length === 2 && casts[0].label === casts[1].label && a === casts[1] ? "Cast face down" : actionLabel(a).replaceAll("CARDNAME", c.identity.name));
+  modal(c.identity.name, actions.map((a) => [label(a), () => run(a)]));
 }
 function actionLabel(a) {
   if (a.type === "cast") return a.label || "Play";
   if (a.type === "undoMana") return "Untap";
+  if (a.type === "useResource") return "Use for " + a.resource;
+  if (a.type === "releaseResource") return "Take back from " + a.resource;
   if (a.producedMana?.length) return "Add " + a.producedMana.map((m) => COLORS[m.color] ?? m.color ?? "mana").join(" or ");
   const text = a.description || "Use ability";
   return a.cost && !text.includes(":") ? a.cost + ": " + text : text; // Forge's description often states the cost already
@@ -284,14 +292,20 @@ function questionBar() {
     case "chooseAction": {
       const mine = game.view.activePlayerId === game.meId, waiting = game.view.stack.length;
       head = turn;
-      body = waiting ? "Something is on the stack. Respond with a glowing card, or let it happen." : input.actions.some((a) => a.type === "cast") ? "Click a glowing card to play it." : "Nothing to play right now.";
+      /* a card you may play from somewhere the table does not show, such as the top of your library */
+      const shown = new Set(game.view.zones.filter((z) => z.zone !== "library").flatMap((z) => seen(z.cards).map((c) => c.id)));
+      for (const id of new Set(input.actions.filter((a) => a.type !== "undoMana" && !shown.has(a.cardId)).map((a) => a.cardId))) {
+        const c = findCard(id);
+        if (c) cards.push(choiceCard(c, false, () => chooseFor(c, input.actions.filter((a) => a.cardId === id))));
+      }
+      body = momentary(input, game.view) ? "Your attacker got through. Click a glowing card to swap it in, or continue." : waiting ? "Something is on the stack. Respond with a glowing card, or let it happen." : input.actions.some((a) => a.type === "cast") ? "Click a glowing card to play it." : "Nothing to play right now.";
       buttons.push(button(waiting ? "Let it resolve" : mine && game.view.step === "main1" ? "Go to combat" : "Continue", () => respond({ type: "pass", exhaustStack: false }), "go"));
       if (!waiting) buttons.push(button(mine ? "End turn" : "Skip to next turn", () => { game.skipTurn = game.view.turn; respond({ type: "pass", exhaustStack: false }); }));
       break;
     }
     case "payManaCost": {
       head = `Pay ${input.manaCost} for ${input.cardName}`;
-      body = "Click lands to tap them.";
+      body = input.actions.some((a) => a.type === "useResource") ? "Click lands to tap them, or click glowing cards to help pay. Tap for me finishes the rest." : "Click lands to tap them.";
       if (input.canConfirmFromPool) buttons.push(button("Confirm", () => respond({ type: "pay", auto: false }), "go"));
       else buttons.push(button("Tap for me", () => respond({ type: "pay", auto: true }), "go"));
       for (const a of input.actions.filter((x) => x.type === "payLife")) buttons.push(button(`Pay ${a.amount} life`, () => respond({ type: "act", actionId: a.id })));
@@ -607,6 +621,10 @@ function links() {
 }
 
 /* ---------- engine events ---------- */
+/* actions that exist only once your attacker is past the blockers */
+const momentary = (input, view) => view.step === "combatDeclareBlockers" && view.activePlayerId === game.meId &&
+  input.actions.some((a) => (a.type === "cast" ? a.mode?.cost === "sneak" : a.type === "activateAbility" && /^(commander )?(ninjutsu|bloodrush)/i.test(a.description ?? "")));
+
 /* Forge asks at every step. Only stop the game when there is a real choice to make. */
 function autoAnswer(prompt) {
   const input = prompt.input, view = game.view, full = $("#fullControl").checked;
@@ -615,7 +633,9 @@ function autoAnswer(prompt) {
     if (first) log(`Dice roll: ${first.label === "You" ? "you go" : first.label + " goes"} first.`);
     return { output: { type: "diceRolledAcknowledged" }, delay: 0 };
   }
-  if (input.type === "payManaCost" && $("#autoPay").checked) {
+  /* with convoke, delve and the like, which cards to use is the player's call */
+  const helpers = input.type === "payManaCost" && input.actions.some((a) => a.type === "useResource" || a.type === "releaseResource");
+  if (input.type === "payManaCost" && $("#autoPay").checked && !helpers) {
     if (input.canConfirmFromPool) return { output: { type: "pay", auto: false }, delay: 0 };
     /* try once per card; if Forge cannot finish it, the player takes over */
     if (game.autoPaid !== input.cardId + input.manaCost + view.turn) {
@@ -629,9 +649,11 @@ function autoAnswer(prompt) {
   const top = view.stack.at(-1) ?? null;
   const choices = input.actions.some((a) => a.type === "cast" || (a.type === "activateAbility" && !a.isManaAbility));
   if (top) {
-    if (top.controllerId === game.meId) return pass(350);
-    return choices ? null : pass(1100);
+    if (top.controllerId === game.meId) return pass(400);
+    return choices ? null : pass(1300);
   }
+  /* ninjutsu and the like can only be used right now, so stop whatever the chosen stops are */
+  if (momentary(input, view)) return null;
   if (game.skipTurn === view.turn) return pass(0);
   const mine = view.activePlayerId === game.meId;
   if (!choices) return pass(mine ? 60 : 250);
@@ -827,13 +849,22 @@ async function start(again) {
       opponents.push(d);
     }
     lastGame = { mine, opponents };
+    /* the decks as the AI will play them */
+    const swaps = [], seats = $("#aiSwap").checked ? [] : opponents;
+    if ($("#aiSwap").checked) for (const d of opponents) {
+      const r = await standIns(d, say);
+      seats.push(r.deck);
+      if (r.swaps.length) swaps.push(`${d.name}: the AI cannot use ${r.swaps.length} card(s), so it plays ${r.swaps.map(([a, b]) => `${b} for ${a}`).join(", ")}.`);
+    }
     const gauntlet = again?.gauntlet;
-    const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
+    const cards = [mine, ...seats].flatMap((d) => d.cards.map((e) => e.card));
     const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, { ...deckMeta(mine), gauntlet });
+    swaps.forEach((line) => log(line));
     say("Loading the game engine. The first time can take half a minute...");
     const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
-    await engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
+    const decks = [mine, ...seats].map(toEngineDeck);
+    await engine.startGame({ deck: decks[0], opponentDecks: decks.slice(1), forgeAssets: await extraAssets(decks), startingLife: 40 });
     say("");
   } catch (error) {
     quit();
@@ -844,6 +875,7 @@ async function start(again) {
 
 export function initTable() {
   $("#startBtn").onclick = () => start();
+  initStandIns();
   $("#matBtn").onclick = () => modal("Table background", [], [matPicker()]);
   $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();

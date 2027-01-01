@@ -25,3 +25,10 @@ Card data and images come from [Scryfall](https://scryfall.com).
 
 Official Commander precon lists come from [taw/magic-preconstructed-decks-data](https://github.com/taw/magic-preconstructed-decks-data)
 and are stored in `forge/data/precons.json`. New releases have to be added to that file.
+
+## Cards newer than the engine
+
+`forge/data/extra-cards.json` holds card, token and set scripts taken from
+[Forge](https://github.com/Card-Forge/forge) (GPL-3.0), for cards the packaged engine does not have yet.
+To refresh it, check out Forge and run `node tools/build-extra-cards.mjs <forge>/forge-gui/res`.
+Cards that crash the engine are listed in `tools/extra-cards-exclude.txt`.
