@@ -5,6 +5,8 @@ import { tokenImage } from "./tokens.js";
 import { newBackground, matPicker } from "./theme.js";
 import { tracker } from "./commanders.js";
 import { pickDeck } from "./precons.js";
+import { stopsAt, turnBar, initKeys } from "./turn.js";
+import { roundOver } from "./gauntlet.js";
 import * as fx from "./fx.js";
 import { arrows, banner } from "./arrows.js";
 import { record } from "./history.js";
@@ -575,6 +577,7 @@ function renderAll() {
   const me = player(game.meId);
   if (me) playerArea(me);
   fx.after(was);
+  turnBar(game.over ? null : game.view, game.meId, renderAll);
   arrows(links());
 }
 
@@ -626,8 +629,7 @@ function autoAnswer(prompt) {
   if (game.skipTurn === view.turn) return pass(0);
   const mine = view.activePlayerId === game.meId;
   if (!choices) return pass(mine ? 60 : 250);
-  const stops = mine ? ["main1", "main2"] : ["combatDeclareAttackers", "combatDeclareBlockers", "endOfTurn"];
-  return stops.includes(view.step) ? null : pass(mine ? 60 : 250);
+  return stopsAt(view.step, mine) ? null : pass(mine ? 60 : 250);
 }
 
 function onPrompt(prompt) {
@@ -708,7 +710,9 @@ function results(winner) {
   const head = el("tr", {}, ...["Player", "Commander", "Life", "Commander damage taken"].map((t) => el("th", { textContent: t })));
   const actions = [];
   /* a game with friends is restarted from its lobby instead */
-  if (!game.engine?.leaveWarning && lastGame) actions.push(["Rematch", () => { const again = lastGame; quit(); start(again); }], ["New opponent", quit]);
+  const round = game.meta.gauntlet;
+  if (round) actions.push(...roundOver(round, winner === game.meId, lastGame.opponents.map((d) => d.name), quit));
+  else if (!game.engine?.leaveWarning && lastGame) actions.push(["Rematch", () => { const again = lastGame; quit(); start(again); }], ["New opponent", quit]);
   modal(game.over, actions, [el("div", { className: "results" }, el("p", { textContent: `The game lasted ${turns} turn${turns === 1 ? "" : "s"}.` }), el("table", { className: "mana" }, head, ...rows))]);
 }
 
@@ -784,6 +788,12 @@ function quit() {
   $("#log").replaceChildren();
 }
 
+/* a match set up elsewhere, such as a gauntlet round */
+export function playMatch(mine, opponents, gauntlet) {
+  document.querySelector('nav [data-v="play"]').click();
+  return start({ mine, opponents, gauntlet });
+}
+
 export const deckMeta = (d, friends = false) => ({ deck: d.name, cmd: d.cards.filter((e) => e.cmd).map((e) => e.card.name).join(" + "), friends });
 
 let lastGame = null;
@@ -811,8 +821,9 @@ async function start(again) {
       opponents.push(d);
     }
     lastGame = { mine, opponents };
+    const gauntlet = again?.gauntlet;
     const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
-    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, deckMeta(mine));
+    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, { ...deckMeta(mine), gauntlet });
     say("Loading the game engine. The first time can take half a minute...");
     const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
@@ -830,6 +841,7 @@ export function initTable() {
   $("#matBtn").onclick = () => modal("Table background", [], [matPicker()]);
   $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();
+  initKeys();
   $("#sound").checked = soundOn();
   $("#sound").onchange = (e) => { setSound(e.target.checked); if (e.target.checked) play("turn", 100); };
 }
