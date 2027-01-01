@@ -513,6 +513,12 @@ function playerArea(p) {
   }
 
   const handZone = mine ? el("div", { className: "zone hand" }, ...seen(hand.cards).map((c) => cardNode(c))) : null;
+  /* the hand is held like a fan */
+  handZone?.childNodes.forEach((node, i) => {
+    const off = i - (handZone.childElementCount - 1) / 2, spread = Math.min(1, 8 / handZone.childElementCount);
+    node.style.setProperty("--tilt", `${(off * 3.2 * spread).toFixed(2)}deg`);
+    node.style.setProperty("--drop", `${Math.min(10, off * off * 0.6 * spread).toFixed(1)}px`);
+  });
   const rows = (mine ? [others, lands] : [lands, others]).filter((row) => row.childElementCount);
   const field = el("div", { className: "field" }, ...rows), board = el("div", { className: "board" }, zoneRail(p, mine), field);
 
