@@ -1,3 +1,4 @@
+import { chooseArt } from "./art.js";
 import { preconOptions } from "./precons.js";
 import { $, esc, shuffle, el, picture, preview, hidePreview, modal } from "./util.js";
 
@@ -89,6 +90,8 @@ export function save() {
   try { localStorage.setItem("emberhall.decks", JSON.stringify(decks)); } catch { say("Could not save in this browser. Use Copy list to keep your deck."); }
 }
 const deck = () => decks[cur];
+export const currentDeck = () => decks[cur];
+export const commit = () => { save(); render(); };
 export function show(index) { cur = index; save(); render(); }
 
 /* Which cards Forge knows. The list is large, so it is loaded only once the page is up. */
@@ -214,7 +217,7 @@ function deckCard(e) {
   node.onmouseleave = hidePreview;
   node.onclick = () => modal(c.name, [
     [e.cmd ? "Unset commander" : "Make commander", () => { e.cmd = !e.cmd; save(); render(); }],
-    ["Remove one", () => { if (--e.qty < 1) deck().cards.splice(deck().cards.indexOf(e), 1); save(); render(); }],
+    ["Change art", () => chooseArt(e)], ["Remove one", () => { if (--e.qty < 1) deck().cards.splice(deck().cards.indexOf(e), 1); save(); render(); }],
     ["Add one", () => { e.qty++; save(); render(); }],
   ]);
   return node;
