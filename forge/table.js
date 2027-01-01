@@ -255,9 +255,20 @@ function questionBar() {
   else if (!input) body = game.view?.stack.length ? "Watch the stack..." : "Waiting for the other players...";
   else switch (input.type) {
     case "mulligan": {
+      /* Commander gives one free mulligan. With three or more players the engine does that itself. Against a
+         single AI it does not, so there the game is set up again, which deals a new seven at no cost. */
+      const solo = !game.engine?.leaveWarning && Boolean(lastGame), duel = players().length === 2;
+      const free = duel ? solo && !game.meta.redrawn : input.mulliganCount === 0 && game.mulligans === 0;
+      /* the engine does not count a free mulligan, so it is added back for the number shown */
+      const shown = duel ? input.mulliganCount + (game.meta.redrawn ? 1 : 0) : Math.max(game.mulligans, input.mulliganCount && input.mulliganCount + 1);
       head = "Your opening hand";
-      body = input.mulliganCount ? `Mulligans taken: ${input.mulliganCount}` : "Keep these seven cards?";
-      buttons.push(button("Keep", () => respond({ type: "mulliganDecision", keep: true }), "go"), button("Mulligan", () => respond({ type: "mulliganDecision", keep: false })));
+      body = shown ? `Mulligans taken: ${shown}. The first one was free.` : "Keep these seven cards?";
+      if (shown && duel && !solo) body = `Mulligans taken: ${shown}`;
+      buttons.push(button("Keep", () => respond({ type: "mulliganDecision", keep: true }), "go"), button(free ? "Mulligan (free)" : "Mulligan", () => {
+        if (free && duel) { const again = lastGame; quit(); start(again, true); return; }
+        game.mulligans++;
+        respond({ type: "mulliganDecision", keep: false });
+      }));
       break;
     }
     case "mulliganPutBack":
@@ -601,6 +612,9 @@ function links() {
 /* Forge asks at every step. Only stop the game when there is a real choice to make. */
 function autoAnswer(prompt) {
   const input = prompt.input, view = game.view, full = $("#fullControl").checked;
+  if (input.type === "mulligan") game.sawMulligan = true;
+  /* notices from before the opening hand were already read the first time round */
+  if (input.type === "revealCards" && game.meta.redrawn && !game.sawMulligan) return { output: { type: "revealCardsAcknowledged" }, delay: 0 };
   if (input.type === "diceRolled") {
     const first = input.rolls?.find((r) => r.highlighted);
     if (first) log(`Dice roll: ${first.label === "You" ? "you go" : first.label + " goes"} first.`);
@@ -734,10 +748,10 @@ export async function openTable(cards, intro, progress = () => {}, meta = {}) {
     images.set(front.toLowerCase(), c);
     if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
   }
-  const current = (game = { images, meta, commanders: tracker(), view: null, prompt: null, fresh: new Set(), early: [] });
+  const current = (game = { images, meta, mulligans: 0, commanders: tracker(), view: null, prompt: null, fresh: new Set(), early: [] });
   $("#setup").style.display = "none";
   $("#table").style.display = "";
-  newBackground();
+  if (!meta.redrawn) newBackground();
   document.body.classList.add("playing");
   $("#promptTitle").textContent = "Shuffling up...";
   for (const id of ["#promptText", "#promptCards", "#promptButtons", "#opps", "#mePanel", "#stackBox", "#spot", "#log"]) $(id).replaceChildren();
@@ -789,7 +803,10 @@ export const deckMeta = (d, friends = false) => ({ deck: d.name, cmd: d.cards.fi
 let lastGame = null;
 
 /* "again" holds the decks of the game just played */
-async function start(again) {
+let attempt = 0;
+
+async function start(again, redrawn = false) {
+  const mineAttempt = ++attempt;
   const btn = $("#startBtn"), msg = $("#startMsg"), say = (t) => (msg.textContent = t);
   if (!again && !$("#myDeck").value) return say("Make or import a deck first.");
   if (!crossOriginIsolated) return say("The game engine cannot start on this address: the server is missing two security headers.");
@@ -812,13 +829,16 @@ async function start(again) {
     }
     lastGame = { mine, opponents };
     const cards = [mine, ...opponents].flatMap((d) => d.cards.map((e) => e.card));
-    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, deckMeta(mine));
+    const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, { ...deckMeta(mine), redrawn });
+    if (redrawn) $("#promptTitle").textContent = "Dealing a new hand...";
     say("Loading the game engine. The first time can take half a minute...");
     const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
     await engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
     say("");
   } catch (error) {
+    /* a game that was replaced while it was still loading has nothing to report */
+    if (mineAttempt !== attempt) return;
     quit();
     say("Could not start the game: " + error.message);
   }
