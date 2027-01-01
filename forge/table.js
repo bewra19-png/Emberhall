@@ -1,5 +1,6 @@
 /* The game table. Forge holds every rule; this file only shows its state and sends back the player's answers. */
 import { createForgeEngine } from "@manabrew/forge-wasm";
+import { extraAssets } from "./extra.js";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
 import { newBackground, matPicker } from "./theme.js";
@@ -853,7 +854,8 @@ async function start(again) {
     say("Loading the game engine. The first time can take half a minute...");
     const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
-    await engine.startGame({ deck: toEngineDeck(mine), opponentDecks: opponents.map(toEngineDeck), startingLife: 40 });
+    const decks = [mine, ...opponents].map(toEngineDeck);
+    await engine.startGame({ deck: decks[0], opponentDecks: decks.slice(1), forgeAssets: await extraAssets(decks), startingLife: 40 });
     say("");
   } catch (error) {
     quit();

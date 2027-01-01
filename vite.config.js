@@ -19,6 +19,8 @@ function forgeCards() {
       const data = readFileSync("node_modules/@manabrew/forge-wasm/cardset.rkyv", "utf8");
       const names = new Set([...data.matchAll(/Name:([^\n\r\x00$|]{1,150})\r?\n/g)].map((m) => m[1].trim().toLowerCase()));
       if (names.size < 20000) this.error("Could not read the card names from the Forge card file");
+      /* and the newer ones Emberhall adds itself, see forge/extra.js */
+      for (const name of JSON.parse(readFileSync("forge/data/extra-names.json", "utf8"))) names.add(name);
       return `export default ${JSON.stringify([...names].join("\n"))};`;
     },
   };

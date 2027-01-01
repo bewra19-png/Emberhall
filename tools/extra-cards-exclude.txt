@@ -1,0 +1,21 @@
+# cards that crash the packaged engine, found by playing them; one name a line
+70,000 Light-Years from Home
+All Good Things . . .
+Bala, Hammer of Halsia
+Boisterous Clique
+Deepwater Prowler
+Form of the Stax Player
+Hela, Mistress of Darkness
+K'Vort-Class Raider
+Live Long and Prosper
+Queen's Diamond
+Searing Soloist
+Selfless Germinator
+Shark Pup
+Svega, the Unconventional
+The Ash Lizard
+The Crab Queen
+The Scholar of Seas
+The Wise Sable
+Whiplash Wordsmith
+Who's That Praetor?
