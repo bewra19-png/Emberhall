@@ -1,5 +1,6 @@
 import { chooseArt } from "./art.js";
 import { preconOptions } from "./precons.js";
+import { problems } from "./rules.js";
 import { $, esc, shuffle, el, picture, preview, hidePreview, modal } from "./util.js";
 
 const API = "https://api.scryfall.com", sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,7 +23,7 @@ export function slim(c) {
     name: c.name, layout: c.layout || "normal", cost: f.mana_cost || c.mana_cost || "", mv: c.cmc || 0,
     type: f.type_line || c.type_line || "", text: f.oracle_text || c.oracle_text || "", ci: c.color_identity || [],
     img: (f.image_uris || c.image_uris || {}).normal || "", img2: back?.image_uris?.normal || "",
-    legal: !c.legalities || c.legalities.commander !== "banned",
+    legal: !c.legalities || c.legalities.commander === "legal",
     makes: c.produced_mana || [],
   };
 }
@@ -68,20 +69,6 @@ export function parseList(text) {
   return out;
 }
 
-function validate(d) {
-  const probs = [], total = d.cards.reduce((a, e) => a + e.qty, 0), cmds = d.cards.filter((e) => e.cmd);
-  if (total !== 100) probs.push(`${total} cards (Commander needs exactly 100)`);
-  if (!cmds.length) probs.push("No commander chosen");
-  if (cmds.length > 2) probs.push("More than two commanders");
-  const colors = new Set(cmds.flatMap((e) => e.card.ci));
-  for (const { card: c, qty } of d.cards) {
-    if (cmds.length && c.ci.some((x) => !colors.has(x))) probs.push(`${c.name} is outside the commander's colors`);
-    if (qty > 1 && !c.type.startsWith("Basic") && !/any number of cards named|up to \w+ cards named/i.test(c.text)) probs.push(`${c.name}: only one copy allowed`);
-    if (!c.legal) probs.push(`${c.name} is banned in Commander`);
-  }
-  return probs;
-}
-
 export let decks = [];
 try { decks = JSON.parse(localStorage.getItem("emberhall.decks")) || []; } catch { /* start empty */ }
 let cur = 0;
@@ -101,6 +88,7 @@ function loadForgeCards() {
 }
 const inForge = (c) => !forge || engineName(c).split(" // ").every((n) => forge.has(n.toLowerCase()));
 
+export const missing = (c) => !inForge(c);
 export const missingNames = (names) => (forge ? names.filter((n) => !forge.has(n.toLowerCase())) : []);
 
 /* decks saved by an earlier version do not record which mana a card makes */
@@ -274,11 +262,13 @@ export function render() {
   /* the other pickers offer the precons too, and keep what was chosen */
   const mine = opts ? `<optgroup label="Your decks">${opts}</optgroup>` : "";
   const fill = (id, html, fallback) => {
-    const node = $(id), was = node.value;
+    const node = $(id);
+    /* a precon that was only selected for want of anything else gives way to the first deck of your own */
+    const was = opts && id !== "#aiDeck" && !node.querySelector('optgroup[label="Your decks"]') ? "" : node.value;
     node.innerHTML = html;
     node.value = was;
     if (!was || node.selectedIndex < 0) node.value = fallback;
-    if (node.selectedIndex < 0) node.selectedIndex = 0;
+    if (node.selectedIndex < 0) node.selectedIndex = Math.max(0, [...node.options].findIndex((o) => !o.text.includes("not in Forge")));
   };
   const own = decks.length ? String(cur) : "";
   for (const id of ["#myDeck", "#friendDeck", "#practiceDeck"]) fill(id, mine + preconOptions() || '<option value="">Make a deck first</option>', own);
@@ -293,7 +283,7 @@ export function render() {
   const n = total(d.cards), spells = d.cards.filter((e) => !is(e.card, "Land")), curve = Array(8).fill(0);
   spells.forEach((e) => (curve[Math.min(7, Math.floor(e.card.mv))] += e.qty));
   const count = (f) => total(d.cards.filter((e) => f(e.card))), max = Math.max(1, ...curve), ns = total(spells);
-  const probs = validate(d), gone = d.cards.filter((e) => !inForge(e.card));
+  const probs = problems(d).map((p) => p.text), gone = d.cards.filter((e) => !inForge(e.card));
   $("#stats").innerHTML = `<h3>${esc(d.name)}</h3><p>${n} cards · ${count((c) => is(c, "Land"))} lands · ${count((c) => is(c, "Creature"))} creatures · average mana value ${(spells.reduce((a, e) => a + e.card.mv * e.qty, 0) / (ns || 1)).toFixed(2)}</p>
   ${gone.length ? `<div class="warn notice"><b>Forge does not have ${gone.length === 1 ? "this card" : "these cards"} yet, so the game will leave ${gone.length === 1 ? "it" : "them"} out:</b><br>${gone.map((e) => esc(e.card.name)).join("<br>")}</div>` : ""}
   <div class="bar" style="margin-bottom:26px">${curve.map((v, i) => `<div style="height:${(v / max) * 100}%" title="${v} cards"><span>${i === 7 ? "7+" : i}: ${v}</span></div>`).join("")}</div>

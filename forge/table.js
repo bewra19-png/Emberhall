@@ -2,6 +2,7 @@
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { extraAssets } from "./extra.js";
 import { standIns, initStandIns } from "./standins.js";
+import { deckProblems, explain, refreshLegality } from "./legal.js";
 import { openReport, noteError, noteAnswer, engineLog, clearReport } from "./report.js";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
@@ -877,7 +878,13 @@ async function start(again) {
     const mine = again?.mine ?? (await pickDeck($("#myDeck").value, say));
     if (!mine?.cards.length) throw new Error("make or import a deck first");
     await upgradeDeck(mine, say);
-    if (!mine.cards.some((e) => e.cmd)) throw new Error("choose a commander for your deck first");
+    await refreshLegality(mine, say);
+    if (deckProblems(mine).length) {
+      say("This deck breaks the Commander rules, so the game did not start.");
+      explain(mine, toast);
+      btn.disabled = false;
+      return;
+    }
     const opponents = again ? [...again.opponents] : [], count = again ? 0 : Number($("#opponents").value), pick = $("#aiDeck").value;
     for (let i = 0; i < count; i++) {
       let d = pick === "gen" ? null : await pickDeck(pick, say, [mine, ...opponents].map((x) => x.name));

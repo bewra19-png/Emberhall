@@ -3,6 +3,7 @@
 import { Peer } from "peerjs";
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { extraAssets } from "./extra.js";
+import { deckProblems, explain, refreshLegality } from "./legal.js";
 import { engineLog } from "./report.js";
 import { $, el, button, modal } from "./util.js";
 import { decks, upgradeDeck, toEngineDeck, cleanDeck, cleanCard } from "./decks.js";
@@ -45,7 +46,11 @@ async function myDeck() {
   const deck = await pickDeck($("#friendDeck").value, say);
   if (!deck?.cards.length) throw new Error("Make or import a deck on the Decks tab first.");
   await upgradeDeck(deck, say);
-  if (!deck.cards.some((e) => e.cmd)) throw new Error("Choose a commander for your deck first.");
+  await refreshLegality(deck, say);
+  if (deckProblems(deck).length) {
+    explain(deck, toast);
+    throw new Error("Your deck breaks the Commander rules, so it cannot sit down yet.");
+  }
   return deck;
 }
 const myName = () => $("#myName").value.trim().slice(0, 20);
@@ -149,7 +154,8 @@ function onGuest(conn) {
     }
     if (known) current.guests.splice(current.guests.indexOf(known), 1);
     const deck = cleanDeck(msg.deck);
-    const refused = current.guests.length >= MAX_GUESTS ? "That table is full." : deck ? "" : "Make or import a deck with a commander first.";
+    const broken = deck ? deckProblems(deck) : [];
+    const refused = current.guests.length >= MAX_GUESTS ? "That table is full." : !deck ? "Make or import a deck with a commander first." : broken.length ? "Your deck is not legal: " + broken[0].text : "";
     if (refused) return conn.send({ t: "refused", why: refused });
     const taken = [myName() || "Host", ...current.guests.map((g) => g.name)];
     let name = text(msg.name, 20).trim() || "Friend";

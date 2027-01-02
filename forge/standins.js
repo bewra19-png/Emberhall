@@ -33,6 +33,17 @@ function job(c) {
   return ["draw", "creature"];
 }
 
+/* a card doing much the same job that is not in the deck yet, or null if a basic land is the best stand-in */
+export function replacement(card, colors, taken, avoid = new Set()) {
+  for (const kind of job(card)) {
+    if (kind === "land") break;
+    const names = [...colors, "C"].flatMap((c) => POOL[kind][c] ?? []).filter((n) => !taken.has(n) && !avoid.has(n.toLowerCase()));
+    if (names.length) return names[0];
+  }
+  return null;
+}
+export const basicFor = (colors, i) => BASIC[colors.length ? colors[i % colors.length] : "C"];
+
 export async function standIns(deck, progress) {
   let hard;
   try { hard = new Set((await import("virtual:forge-cards")).hard.split("\n")); } catch { return { deck, swaps: [] }; }
@@ -42,14 +53,10 @@ export async function standIns(deck, progress) {
   const colors = [...new Set(deck.cards.filter((e) => e.cmd).flatMap((e) => e.card.ci))].filter((c) => BASIC[c]);
   const taken = new Set(deck.cards.map((e) => e.card.name));
   let lands = 0;
-  const basic = () => BASIC[colors.length ? colors[lands++ % colors.length] : "C"];
   const picks = out.map((e) => {
-    for (const kind of job(e.card)) {
-      if (kind === "land") break;
-      const names = [...colors, "C"].flatMap((c) => POOL[kind][c] ?? []).filter((n) => !taken.has(n) && !hard.has(n.toLowerCase()));
-      if (names.length) { taken.add(names[0]); return [e, names[0]]; }
-    }
-    return [e, basic()];
+    const name = replacement(e.card, colors, taken, hard);
+    if (name) taken.add(name);
+    return [e, name ?? basicFor(colors, lands++)];
   });
   let found = new Map();
   try { found = await fetchCards(picks.map(([, name]) => name), progress); } catch { /* played without pictures */ }
