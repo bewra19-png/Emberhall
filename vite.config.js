@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
 import { defineConfig } from "vite";
 import { forgeWasm } from "@manabrew/forge-wasm/vite";
 
@@ -33,8 +34,14 @@ function forgeCards() {
   };
 }
 
+/* the commit the site was built from, shown in problem reports */
+const build = (() => {
+  try { return (process.env.COMMIT_REF || execSync("git rev-parse HEAD").toString()).trim().slice(0, 7); } catch { return "unknown"; }
+})();
+
 export default defineConfig({
   root: "forge",
+  define: { __BUILD__: JSON.stringify(build) },
   plugins: [forgeWasm(), forgeCards()],
   build: { outDir: "../dist", emptyOutDir: true, target: "es2022" },
   worker: { format: "es" },

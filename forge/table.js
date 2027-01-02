@@ -2,6 +2,7 @@
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { extraAssets } from "./extra.js";
 import { standIns, initStandIns } from "./standins.js";
+import { openReport, noteError, noteAnswer, engineLog, clearReport } from "./report.js";
 import { $, el, button, picture, preview, hidePreview, modal, closeModal, shuffle } from "./util.js";
 import { tokenImage } from "./tokens.js";
 import { newBackground, matPicker } from "./theme.js";
@@ -144,10 +145,45 @@ function decorate(node, c, inPlay) {
   }
 }
 
+/* ---------- reporting a problem ---------- */
+/* one line for each answer given, with cards by name */
+function answered(prompt, output) {
+  const action = output.actionId && prompt.input.actions?.find((a) => a.id === output.actionId);
+  const what = action ? `${cardName(action.cardId)}: ${actionLabel(action)}`
+    : JSON.stringify(output, (k, v) => (typeof v === "string" && k !== "type" && findCard(v) ? cardName(v) : v)).slice(0, 300);
+  let passedOver = "";
+  /* an automatic pass only matters if something could have been done instead */
+  if (game.auto && output.type === "pass") {
+    const could = prompt.input.actions.filter((x) => x.type === "cast" || (x.type === "activateAbility" && !x.isManaAbility));
+    if (!could.length) return;
+    passedOver = ` (could have: ${could.slice(0, 5).map((x) => `${cardName(x.cardId)}: ${actionLabel(x).slice(0, 60)}`).join("; ")})`;
+  }
+  noteAnswer(`turn ${game.view?.turn ?? 0} ${game.view?.step ?? ""} ${prompt.input.type}${game.auto ? " (automatic)" : ""} -> ${what}${passedOver}`);
+}
+
+function snapshot() {
+  const view = game.view, lines = [], names = (cards) => seen(cards).map((c) => c.identity.name + (c.isFaceDown ? " [face down]" : "") + (c.tapped ? " [tapped]" : "")).join("; ") || "-";
+  if (view) {
+    lines.push("--- Table", `turn ${view.turn}, ${view.step}, ${nameOf(view.activePlayerId)} to play${game.over ? `, over: ${game.over}` : ""}`);
+    for (const p of players()) {
+      lines.push(`${nameOf(p.id)}: ${p.life} life, hand ${zoneOf("hand", p.id).count}, library ${zoneOf("library", p.id).count}`);
+      lines.push("  battlefield: " + names(battlefield().filter((c) => c.controllerId === p.id)));
+      for (const kind of ["hand", "command", "graveyard", "exile"]) if (seen(zoneOf(kind, p.id).cards).length) lines.push(`  ${kind}: ${names(zoneOf(kind, p.id).cards)}`);
+    }
+    lines.push("stack: " + (view.stack.map((s) => `${s.identity.name} (${nameOf(s.controllerId)})`).join("; ") || "empty"));
+  }
+  const prompt = game.prompt ?? game.lastPrompt;
+  if (prompt) lines.push(`--- ${game.prompt ? "Waiting on" : "Last question"}: ${prompt.input.type}`,
+    ...(prompt.input.actions ?? []).map((a) => `  can: ${cardName(a.cardId)}: ${actionLabel(a)}`), "screen: " + $("#promptTitle").textContent + " | " + $("#promptText").textContent);
+  return { lines, log: [...$("#log").children].map((n) => n.textContent).reverse(), decks: game.decks ?? [] };
+}
+const report = () => openReport(snapshot(), toast);
+
 /* ---------- answering ---------- */
 function respond(output) {
   const prompt = game?.prompt;
   if (!prompt) return;
+  try { answered(prompt, output); } catch { /* the report can do without this line */ }
   clearTimeout(game.timer);
   game.prompt = null;
   game.auto = false;
@@ -433,7 +469,7 @@ function questionBar() {
       break;
     }
     default:
-      body = `Emberhall cannot answer this question yet (${input.type}). Please tell Claude.`;
+      body = `Emberhall cannot answer this question yet (${input.type}). Please use Report a problem and send it to Claude.`;
   }
   title.textContent = head;
   text.textContent = body;
@@ -741,11 +777,13 @@ function results(winner) {
   const round = game.meta.gauntlet;
   if (round) actions.push(...roundOver(round, winner === game.meId, lastGame.opponents.map((d) => d.name), quit));
   else if (!game.engine?.leaveWarning && lastGame) actions.push(["Rematch", () => { const again = lastGame; quit(); start(again); }], ["New opponent", quit]);
+  actions.push(["Report a problem", report]);
   modal(game.over, actions, [el("div", { className: "results" }, el("p", { textContent: `The game lasted ${turns} turn${turns === 1 ? "" : "s"}.` }), el("table", { className: "mana" }, head, ...rows))]);
 }
 
 function onError(error) {
   console.warn("Forge", error);
+  noteError(`${error.code ?? "engine"}: ${error.message ?? error}`);
   if (error.code === "stalePrompt") return;
   toast("Forge: " + (error.message ?? "something went wrong"));
   /* put the question back so the player can answer it differently */
@@ -766,6 +804,7 @@ export async function openTable(cards, intro, progress = () => {}, meta = {}) {
     images.set(front.toLowerCase(), c);
     if (back && c.img2) images.set(back.toLowerCase(), { ...c, img: c.img2, img2: "" });
   }
+  clearReport();
   const current = (game = { images, meta, commanders: tracker(), view: null, prompt: null, fresh: new Set(), early: [] });
   $("#setup").style.display = "none";
   $("#table").style.display = "";
@@ -780,6 +819,8 @@ export async function openTable(cards, intro, progress = () => {}, meta = {}) {
 
   const handle = { state: (m) => onState(m.state), prompt: (m) => onPrompt(m.prompt), error: (m) => onError(m.error) };
   return {
+    /* the deck lists to put in a problem report */
+    decks(list) { current.decks = list; },
     connect(engine) {
       if (game === current) current.engine = engine;
       else engine.dispose();
@@ -861,7 +902,8 @@ async function start(again) {
     const table = await openTable(cards, "Playing " + mine.name + " against " + opponents.map((d) => d.name).join(", ") + ".", say, { ...deckMeta(mine), gauntlet });
     swaps.forEach((line) => log(line));
     say("Loading the game engine. The first time can take half a minute...");
-    const engine = await createForgeEngine({ onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
+    table.decks([mine, ...seats]);
+    const engine = await createForgeEngine({ onEvent: engineLog, onState: (state) => table.receive({ kind: "state", state }), onPrompt: (prompt) => table.receive({ kind: "prompt", prompt }), onError: (error) => table.receive({ kind: "error", error }) });
     table.connect({ respond: (promptId, action) => engine.respond(promptId, action), dispose: () => engine.dispose() });
     const decks = [mine, ...seats].map(toEngineDeck);
     await engine.startGame({ deck: decks[0], opponentDecks: decks.slice(1), forgeAssets: await extraAssets(decks), startingLife: 40 });
@@ -877,6 +919,7 @@ export function initTable() {
   $("#startBtn").onclick = () => start();
   initStandIns();
   $("#matBtn").onclick = () => modal("Table background", [], [matPicker()]);
+  $("#reportBtn").onclick = () => game && report();
   $("#quitBtn").onclick = () => (game?.over && !game.engine?.leaveWarning ? quit() : modal(game?.engine?.leaveWarning ?? "Leave this game?", [["Leave", quit]]));
   $("#fullControl").onchange = () => renderAll();
   initKeys();

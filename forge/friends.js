@@ -3,6 +3,7 @@
 import { Peer } from "peerjs";
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { extraAssets } from "./extra.js";
+import { engineLog } from "./report.js";
 import { $, el, button, modal } from "./util.js";
 import { decks, upgradeDeck, toEngineDeck, cleanDeck, cleanCard } from "./decks.js";
 import { pickDeck } from "./precons.js";
@@ -219,7 +220,9 @@ async function startHosted() {
       g.seat = "player-" + (i + 1);
       g.conn.send({ t: "start", ...current.intro });
     });
+    table.decks([mine]);
     const engine = await createForgeEngine({
+      onEvent: engineLog,
       onMessage: (message, seat) => {
         if (room !== current) return;
         if (!seat) return table.receive(message);
@@ -345,6 +348,7 @@ async function join(code) {
           tries = 0;
           const own = await pickDeck($("#friendDeck").value, () => {}).catch(() => null);
           table = openTable(msg.cards.map(cleanCard), text(msg.intro, 200), undefined, own ? deckMeta(own, true) : {});
+          (await table).decks(own ? [own] : []);
           (await table).connect({
             respond: (promptId, action) => current.conn?.open && current.conn.send({ t: "respond", promptId, action }),
             /* leaving on purpose gives up the seat */
