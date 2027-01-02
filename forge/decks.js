@@ -1,6 +1,7 @@
 import { chooseArt } from "./art.js";
 import { preconOptions } from "./precons.js";
 import { problems } from "./rules.js";
+import { odds } from "./odds.js";
 import { $, esc, shuffle, el, picture, preview, hidePreview, modal } from "./util.js";
 
 const API = "https://api.scryfall.com", sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -255,6 +256,20 @@ function manaBalance(d) {
   <p class="dim">Fetch lands and other cards that search for a land are not counted as sources.</p>`;
 }
 
+function openings(d) {
+  const o = odds(d);
+  if (!o) return "";
+  const pc = (v) => (v === null ? "..." : v > 0.995 ? "over 99%" : Math.round(v * 100) + "%");
+  const rows = [
+    ["Opening hand with 2 to 4 lands", pc(o.hand)],
+    ["The same, allowing one mulligan", pc(o.withMulligan)],
+    ...o.drops.map(([turn, v]) => [`A land every turn up to turn ${turn}`, pc(v)]),
+    ...o.commanders.map((c) => [`${esc(c.name.split(" // ")[0])} on turn ${c.turn}`, pc(c.chance)]),
+  ];
+  return `<h4>Opening hand odds</h4><table class="mana odds">${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>
+  <p class="dim">${o.lands} lands in the ${o.size} cards you draw from. Counted for going first, drawing one card a turn from turn 2, with no mulligan unless said. Commander odds count lands and their colors only, so mana rocks and creatures would raise them; lands that enter tapped are not allowed for.</p>`;
+}
+
 export function render() {
   const opts = decks.map((d, i) => `<option value="${i}">${esc(d.name)}</option>`).join("");
   $("#deckSel").innerHTML = opts || "<option>No decks yet</option>";
@@ -288,6 +303,7 @@ export function render() {
   ${gone.length ? `<div class="warn notice"><b>Forge does not have ${gone.length === 1 ? "this card" : "these cards"} yet, so the game will leave ${gone.length === 1 ? "it" : "them"} out:</b><br>${gone.map((e) => esc(e.card.name)).join("<br>")}</div>` : ""}
   <div class="bar" style="margin-bottom:26px">${curve.map((v, i) => `<div style="height:${(v / max) * 100}%" title="${v} cards"><span>${i === 7 ? "7+" : i}: ${v}</span></div>`).join("")}</div>
   ${probs.length ? `<div class="warn">${probs.slice(0, 8).map(esc).join("<br>")}${probs.length > 8 ? "<br>and more" : ""}</div>` : "<div>✓ Legal Commander deck</div>"}
+  ${openings(d)}
   ${manaBalance(d)}`;
   addManaInfo(d);
 }

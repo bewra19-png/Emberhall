@@ -199,3 +199,6 @@ tr.thin td:nth-child(3){color:#ff9d8a;font-weight:600}#advice td{vertical-align:
   #mePanel .hand .card:hover{rotate:0deg;translate:0 -10px;scale:1.14;z-index:4}
 }
 @media(prefers-reduced-motion:reduce){#table .card.can{animation:none}#mePanel .hand .card{transition:none}}
+
+/* opening hand odds */
+#stats table.odds th{text-align:left;font-weight:400}#stats table.odds td{text-align:right;font-weight:700;white-space:nowrap;padding-left:12px}
