@@ -11,7 +11,8 @@ export function copyLimit(c) {
 const isBackground = (c) => /\bBackground\b/.test(frontType(c));
 export function canLead(c) {
   const type = frontType(c);
-  return /can be your commander/i.test(c.text) || (/Legendary/.test(type) && /Creature|Vehicle|Spacecraft/.test(type)) || isBackground(c);
+  /* Grist is a creature card everywhere but on the battlefield */
+  return /can be your commander/i.test(c.text) || c.name === "Grist, the Hunger Tide" || (/Legendary/.test(type) && /Creature|Vehicle|Spacecraft/.test(type)) || isBackground(c);
 }
 
 const partnerKind = (c) => c.text.match(/^Partner\s*—\s*([^(\n]+)/m)?.[1].trim();

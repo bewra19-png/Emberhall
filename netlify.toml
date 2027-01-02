@@ -5,6 +5,13 @@
 [build.environment]
   NODE_VERSION = "22"
 
+# Browsers may not read Archidekt directly, so this site passes the request on (forge/links.js)
+[[redirects]]
+  from = "/api/archidekt/:id"
+  to = "https://archidekt.com/api/decks/:id/"
+  status = 200
+  force = true
+
 # Forge needs these two headers to run in the browser
 [[headers]]
   for = "/*"

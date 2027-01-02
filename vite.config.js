@@ -39,12 +39,17 @@ const build = (() => {
   try { return (process.env.COMMIT_REF || execSync("git rev-parse HEAD").toString()).trim().slice(0, 7); } catch { return "unknown"; }
 })();
 
+const relay = {
+  "/api/archidekt": { target: process.env.ARCHIDEKT || "https://archidekt.com", changeOrigin: true, rewrite: (p) => p.replace(/^\/api\/archidekt\/(\d+).*$/, "/api/decks/$1/") },
+};
+
 export default defineConfig({
   root: "forge",
   define: { __BUILD__: JSON.stringify(build) },
   plugins: [forgeWasm(), forgeCards()],
   build: { outDir: "../dist", emptyOutDir: true, target: "es2022" },
   worker: { format: "es" },
-  server: { headers },
-  preview: { headers },
+  /* the same relay netlify.toml sets up, for running the site here */
+  server: { headers, proxy: relay },
+  preview: { headers, proxy: relay },
 });

@@ -2,6 +2,7 @@ import { chooseArt } from "./art.js";
 import { preconOptions } from "./precons.js";
 import { problems } from "./rules.js";
 import { odds } from "./odds.js";
+import { isLink, readLink } from "./links.js";
 import { $, esc, shuffle, el, picture, preview, hidePreview, modal } from "./util.js";
 
 const API = "https://api.scryfall.com", sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -124,9 +125,15 @@ export async function fetchCards(names, progress = say) {
 }
 
 async function importList() {
-  const rows = parseList($("#list").value);
-  if (!rows.length) return say("Paste a list first.");
+  const text = $("#list").value, btn = $("#importBtn");
+  let rows = parseList(text), title = "";
+  if (!rows.length) return say("Paste a list or a deck link first.");
+  btn.disabled = true;
   try {
+    if (isLink(text)) {
+      say("Reading the deck...");
+      try { ({ rows, name: title } = await readLink(text)); } catch (e) { return say(e.message); }
+    }
     const found = await fetchCards(rows.map((r) => r.name)), missing = [], by = new Map();
     for (const r of rows) {
       const card = found.get(key(r.name));
@@ -135,11 +142,12 @@ async function importList() {
       if (e) { e.qty += r.qty; e.cmd = e.cmd || r.cmd; } else by.set(card.name, { card, qty: r.qty, cmd: r.cmd });
     }
     if (!by.size) return say("None of those cards were found.");
-    decks.push({ name: $("#deckName").value.trim() || "Imported deck", cards: [...by.values()] });
+    decks.push({ name: $("#deckName").value.trim() || title || "Imported deck", cards: [...by.values()] });
     cur = decks.length - 1;
     save(); render();
     say(missing.length ? "Imported. Not found: " + missing.join(", ") : "Imported.");
   } catch (e) { say(e.message + ". Check your connection and try again."); }
+  finally { btn.disabled = false; }
 }
 
 async function search(q) {

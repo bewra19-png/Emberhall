@@ -32,3 +32,8 @@ and are stored in `forge/data/precons.json`. New releases have to be added to th
 [Forge](https://github.com/Card-Forge/forge) (GPL-3.0), for cards the packaged engine does not have yet.
 To refresh it, check out Forge and run `node tools/build-extra-cards.mjs <forge>/forge-gui/res`.
 Cards that crash the engine are listed in `tools/extra-cards-exclude.txt`.
+
+## Deck rules and imports
+
+- `forge/rules.js` holds the Commander deck building rules. A game does not start with a deck that breaks them; `forge/legal.js` offers the fix.
+- Archidekt links are read through the redirect in `netlify.toml` (`/api/archidekt/:id`). Moxfield does not allow other sites to read decks, so its lists are pasted.
